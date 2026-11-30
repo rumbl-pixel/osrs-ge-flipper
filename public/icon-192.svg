@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <rect width="192" height="192" rx="36" fill="#080a12"/>
+  <rect x="8" y="8" width="176" height="176" rx="28" stroke="#f59e0b" stroke-opacity="0.35" stroke-width="3"/>
+  <path d="M36 130L74 92L104 114L156 58" stroke="#f59e0b" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M124 58H156V90" stroke="#f59e0b" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="96" y="164" text-anchor="middle" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="24" font-weight="700" letter-spacing="3">GE</text>
+</svg>

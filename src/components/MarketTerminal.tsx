@@ -1,0 +1,2271 @@
+'use client';
+
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeftRight,
+  BarChart3,
+  Bell,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Copy,
+  Cpu,
+  Flame,
+  Globe,
+  LayoutGrid,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pencil,
+  Maximize2,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  TrendingDown,
+  TrendingUp,
+  Wand2,
+  Zap,
+} from 'lucide-react';
+import { FormattedNumberInput } from '@/components/FormattedNumberInput';
+import {
+  formatCompactNumber,
+  formatGp,
+  formatPercent,
+  formatSignedGp,
+  getWikiIconUrl,
+} from '@/lib/ge-math';
+import type { BookkeepingMatchesResponse } from '@/lib/ledger-summary';
+import type {
+  MarketItem,
+  MarketSnapshotResponse,
+  MembersFilter,
+  ScannerPreset,
+  SortField,
+} from '@/lib/types';
+import { computeItemSignals, type BadgeTone } from '@/lib/item-signals';
+import {
+  WIKI_LIST_DEFS,
+  getWikiListDef,
+  matchesWikiList,
+  type WikiListId,
+} from '@/lib/wiki-lists';
+import { applyUiPreferences, loadUiPreferences } from '@/lib/theme-config';
+import { AiAdvisorPanel } from './AiAdvisorPanel';
+import { ArbitragePanel } from './ArbitragePanel';
+import { CommandPalette } from './CommandPalette';
+import { EvidencePlannerPanel } from './EvidencePlannerPanel';
+import { ItemDetailDrawer } from './ItemDetailDrawer';
+import { LiveDeskPanel } from './LiveDeskPanel';
+import { MarketIndexesStrip } from './MarketIndexesStrip';
+import { MarketOverviewCards } from './MarketOverviewCards';
+import type { MarketIndexSummary } from '@/lib/market-indexes';
+import { MyFlipsView } from './MyFlipsView';
+import { NextSuggestionCard } from './NextSuggestionCard';
+import { PriceAlertsPanel } from './PriceAlertsPanel';
+import { SettingsPanel } from './SettingsPanel';
+
+const WATCHLIST_STORAGE_KEY = 'osrs_ge_watchlist_v1';
+const AI_ENABLED_STORAGE_KEY = 'osrs_ge_ai_enabled_v1';
+const PAGE_SIZE = 50;
+
+const TIER_STYLES: Record<MarketItem['tier'], string> = {
+  Prime: 'border-[var(--green)] bg-[var(--green-bg)] text-[var(--green)]',
+  Strong: 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]',
+  Solid: 'border-[var(--border)] bg-[var(--subtle)] text-[var(--accent)]',
+  Thin: 'border-[var(--border-subtle)] bg-[var(--canvas)] text-[var(--dim)]',
+};
+
+const WIKI_LIST_ICONS: Record<WikiListId, typeof LayoutGrid> = {
+  top_picks: Sparkles,
+  high_volume: Flame,
+  low_vol_margins: Coins,
+  fresh_movers: Sparkles,
+  at_24h_lows: TrendingDown,
+  at_24h_highs: TrendingUp,
+  high_margin: Coins,
+  overnight: Moon,
+  dumps_24h: TrendingDown,
+  high_alch: Wand2,
+  f2p: Globe,
+  tax_free: Zap,
+  all: LayoutGrid,
+  watchlist: Star,
+};
+
+const SIGNAL_BADGE_CLASSES: Record<BadgeTone, string> = {
+  buy: 'border-[var(--buy-border)] bg-[var(--buy-bg)] text-[var(--buy-fg)]',
+  sell: 'border-[var(--sell-border)] bg-[var(--sell-bg)] text-[var(--sell-fg)]',
+  accent: 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]',
+  danger: 'border-[var(--red-border)] bg-[var(--red-bg)] text-[var(--red)]',
+  neutral: 'border-[var(--border)] bg-[var(--subtle)] text-[var(--muted)]',
+};
+
+const WIKI_LIST_TOOLTIPS: Record<WikiListId, string> = {
+  top_picks: 'Highest-scoring liquid flips balanced for margin, ROI, and 4h profit',
+  high_volume: 'Fast-moving high-volume items for quick fills',
+  low_vol_margins: 'Slower-moving high-value items (<100k daily vol) with wide post-tax spreads (≥25k GP)',
+  fresh_movers: 'Traded within the last 10 minutes with positive post-tax margin — zero stale bait spreads',
+  at_24h_lows: 'Liquid items trading ≥1.5% below their 24h average low — dip-buy candidates',
+  at_24h_highs: 'Liquid items trading ≥1.5% above their 24h average high — breakout / peak-exit candidates',
+  high_margin: 'Items with the largest post-tax GP profit per item',
+  overnight: 'Wider-spread items suited for slower 8-12h overnight holds',
+  dumps_24h: 'Items trading sharply below their 24h average price (dip candidates)',
+  high_alch: 'Items priced near or below High Alchemy value',
+  f2p: 'Free-to-play tradable Grand Exchange items',
+  tax_free: 'Items exempt from the 2% GE tax (<50 GP or Jagex exempt list)',
+  all: 'Every active Grand Exchange item with live Wiki pricing',
+  watchlist: 'Items you starred to monitor closely',
+};
+
+const SIDEBAR_WIKI_LISTS = WIKI_LIST_DEFS.filter((def) => def.id !== 'watchlist');
+
+const CASH_STACK_OPTIONS: Array<{ label: string; value: number | null }> = [
+  { label: 'Any', value: null },
+  { label: '5M', value: 5_000_000 },
+  { label: '25M', value: 25_000_000 },
+  { label: '50M', value: 50_000_000 },
+  { label: '100M', value: 100_000_000 },
+  { label: '250M', value: 250_000_000 },
+];
+
+interface FilterState {
+  minPrice: string;
+  maxPrice: string;
+  minMargin: string;
+  minRoi: string;
+  minVol1h: string;
+  members: MembersFilter;
+  sortBy: SortField;
+  sortDir: 'desc' | 'asc';
+}
+
+const DEFAULT_FILTERS: FilterState = {
+  minPrice: '',
+  maxPrice: '',
+  minMargin: '',
+  minRoi: '',
+  minVol1h: '',
+  members: 'all',
+  sortBy: 'score',
+  sortDir: 'desc',
+};
+
+function parseOptionalNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) ? num : null;
+}
+
+export function MarketTerminal() {
+  const [activeTab, setActiveTab] = useState<'market' | 'arbitrage' | 'flips' | 'evidence' | 'alerts' | 'settings'>('market');
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [accountFilter, setAccountFilter] = useState<string>('all');
+  const [snapshot, setSnapshot] = useState<MarketSnapshotResponse | null>(null);
+  const [ledgerData, setLedgerData] = useState<BookkeepingMatchesResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+
+  const [search, setSearch] = useState('');
+  const [preset, setPreset] = useState<ScannerPreset>('top_picks');
+  const userSelectedPresetRef = useRef(false);
+  const autoRetryDoneRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const [cashStackCap, setCashStackCap] = useState<number | null>(null);
+  const [activeIndex, setActiveIndex] = useState<MarketIndexSummary | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
+  const [showDesk, setShowDesk] = useState(true);
+  const [showPulse, setShowPulse] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(224);
+  const [resizingSidebar, setResizingSidebar] = useState(false);
+  const [listsCollapsed, setListsCollapsed] = useState(false);
+  const [sidebarListsCollapsed, setSidebarListsCollapsed] = useState(false);
+  const [hiddenLists, setHiddenLists] = useState<WikiListId[]>([]);
+  const [editingLists, setEditingLists] = useState(false);
+  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [page, setPage] = useState(1);
+
+  const [watchlist, setWatchlist] = useState<number[]>([]);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [deskItemId, setDeskItemId] = useState<number | null>(null);
+  const [drawerItemId, setDrawerItemId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+
+  useEffect(() => {
+    applyUiPreferences(loadUiPreferences());
+    try {
+      if (localStorage.getItem('osrs_ge_sidebar_collapsed_v1') === '1') {
+        setSidebarCollapsed(true);
+      }
+      const savedWidth = Number(localStorage.getItem('osrs_ge_sidebar_width_v1'));
+      if (Number.isFinite(savedWidth) && savedWidth >= 180 && savedWidth <= 420) {
+        setSidebarWidth(savedWidth);
+      }
+      if (localStorage.getItem('osrs_ge_lists_collapsed_v1') === '1') {
+        setListsCollapsed(true);
+      }
+      if (localStorage.getItem('osrs_ge_sidebar_lists_collapsed_v1') === '1') {
+        setSidebarListsCollapsed(true);
+      }
+      const savedHidden = localStorage.getItem('osrs_ge_hidden_lists_v1');
+      if (savedHidden) {
+        const parsedHidden = JSON.parse(savedHidden);
+        if (Array.isArray(parsedHidden)) {
+          setHiddenLists(parsedHidden.filter((x): x is WikiListId => typeof x === 'string'));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      const saved = localStorage.getItem(WATCHLIST_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setWatchlist(parsed.filter((n): n is number => Number.isInteger(n)));
+        }
+      }
+      const savedAi = localStorage.getItem(AI_ENABLED_STORAGE_KEY);
+      if (savedAi === 'true') {
+        setAiEnabled(true);
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, []);
+
+  const toggleAiAdvisor = useCallback(() => {
+    setAiEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(AI_ENABLED_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleWatchlist = useCallback((itemId: number) => {
+    setWatchlist((prev) => {
+      const next = prev.includes(itemId)
+        ? prev.filter((id) => id !== itemId)
+        : [...prev, itemId];
+      try {
+        localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  }, []);
+
+  const loadSnapshot = useCallback(async (isManual = false) => {
+    const seq = ++loadSeqRef.current;
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
+    if (isManual) setRefreshing(true);
+    try {
+      const [marketRes, ledgerRes] = await Promise.all([
+        fetch('/api/market', { cache: 'no-store', signal: controller.signal }),
+        fetch('/api/bookkeeping/matches', { cache: 'no-store', signal: controller.signal }).catch(
+          () => null
+        ),
+      ]);
+
+      if (seq !== loadSeqRef.current) return;
+
+      const marketText = await marketRes.text();
+      if (seq !== loadSeqRef.current) return;
+
+      let data: (MarketSnapshotResponse & { error?: string; message?: string }) | null = null;
+      try {
+        data = JSON.parse(marketText) as MarketSnapshotResponse & {
+          error?: string;
+          message?: string;
+        };
+      } catch {
+        data = null;
+      }
+
+      if (!marketRes.ok || !data || !Array.isArray(data.items)) {
+        const msg =
+          data?.message ??
+          data?.error ??
+          `Live market API returned HTTP ${marketRes.status} — click Retry to reload`;
+        if (!isManual && marketRes.status >= 500 && !autoRetryDoneRef.current) {
+          autoRetryDoneRef.current = true;
+          setTimeout(() => {
+            void loadSnapshot(false);
+          }, 1500);
+        }
+        throw new Error(msg);
+      }
+
+      autoRetryDoneRef.current = false;
+      setSnapshot(data);
+      setError(null);
+
+      if (ledgerRes && ledgerRes.ok) {
+        try {
+          const ledgerJson = (await ledgerRes.json()) as BookkeepingMatchesResponse;
+          if (seq === loadSeqRef.current) {
+            setLedgerData(ledgerJson);
+          }
+        } catch {
+          // Ignore transient non-JSON ledger responses
+        }
+      }
+    } catch (err) {
+      if (controller.signal.aborted || seq !== loadSeqRef.current) return;
+      setError(err instanceof Error ? err.message : 'Failed to load live OSRS market');
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSnapshot(false);
+    return () => {
+      loadAbortRef.current?.abort();
+    };
+  }, [loadSnapshot]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const timer = setInterval(() => {
+      loadSnapshot(false);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, loadSnapshot]);
+
+  const watchlistSet = useMemo(() => new Set(watchlist), [watchlist]);
+
+  // One-time fallback from default 'top_picks' to 'all' if top_picks has no matching items
+  useEffect(() => {
+    if (!snapshot || userSelectedPresetRef.current || preset !== 'top_picks') return;
+    const hasTopPicks = snapshot.items.some((item) =>
+      matchesWikiList(item, 'top_picks', watchlistSet)
+    );
+    if (!hasTopPicks) {
+      setPreset('all');
+    }
+  }, [snapshot, preset, watchlistSet]);
+
+  const drawerItem = useMemo(() => {
+    if (!snapshot || drawerItemId === null) return null;
+    return snapshot.items.find((item) => item.id === drawerItemId) ?? null;
+  }, [snapshot, drawerItemId]);
+
+  const wikiListCounts = useMemo<Record<WikiListId, number>>(() => {
+    const counts: Record<WikiListId, number> = {
+      top_picks: 0,
+      high_volume: 0,
+      low_vol_margins: 0,
+      fresh_movers: 0,
+      at_24h_lows: 0,
+      at_24h_highs: 0,
+      high_margin: 0,
+      overnight: 0,
+      dumps_24h: 0,
+      high_alch: 0,
+      f2p: 0,
+      tax_free: 0,
+      all: 0,
+      watchlist: 0,
+    };
+    if (!snapshot) return counts;
+
+    for (const item of snapshot.items) {
+      if (cashStackCap !== null && item.buyPrice > cashStackCap) continue;
+      if (filters.members === 'members' && !item.members) continue;
+      if (filters.members === 'f2p' && item.members) continue;
+
+      for (const def of WIKI_LIST_DEFS) {
+        if (matchesWikiList(item, def.id, watchlistSet)) {
+          counts[def.id] += 1;
+        }
+      }
+    }
+
+    return counts;
+  }, [snapshot, cashStackCap, filters.members, watchlistSet]);
+
+  const filteredItems = useMemo(() => {
+    if (!snapshot) return [];
+
+    const query = search.trim().toLowerCase();
+    const minPrice = parseOptionalNumber(filters.minPrice);
+    const maxPrice = parseOptionalNumber(filters.maxPrice);
+    const minMargin = parseOptionalNumber(filters.minMargin);
+    const minRoi = parseOptionalNumber(filters.minRoi);
+    const minVol1h = parseOptionalNumber(filters.minVol1h);
+    const activeIndexIdSet = activeIndex ? new Set(activeIndex.itemIds) : null;
+
+    const result = snapshot.items.filter((item) => {
+      if (activeIndexIdSet && !activeIndexIdSet.has(item.id)) {
+        return false;
+      }
+      if (query && !item.name.toLowerCase().includes(query) && String(item.id) !== query) {
+        return false;
+      }
+
+      if (cashStackCap !== null && item.buyPrice > cashStackCap) return false;
+      if (filters.members === 'members' && !item.members) return false;
+      if (filters.members === 'f2p' && item.members) return false;
+
+      if (minPrice !== null && item.buyPrice < minPrice) return false;
+      if (maxPrice !== null && item.buyPrice > maxPrice) return false;
+      if (minMargin !== null && item.netMargin < minMargin) return false;
+      if (minRoi !== null && item.roiPct < minRoi) return false;
+      if (minVol1h !== null && item.volume1h < minVol1h) return false;
+
+      return matchesWikiList(item, preset, watchlistSet);
+    });
+
+    const dir = filters.sortDir === 'asc' ? 1 : -1;
+    result.sort((a, b) => {
+      const getValue = (it: MarketItem): number | null => {
+        switch (filters.sortBy) {
+          case 'netMargin':
+            return it.netMargin;
+          case 'roiPct':
+            return it.roiPct;
+          case 'potential4hProfit':
+            return it.potential4hProfit;
+          case 'volume1h':
+            return it.volume1h;
+          case 'change24hPct':
+            return it.change24hPct;
+          case 'score':
+          default:
+            return it.score;
+        }
+      };
+
+      const valA = getValue(a);
+      const valB = getValue(b);
+      if (valA === null && valB !== null) return 1;
+      if (valA !== null && valB === null) return -1;
+      if (valA !== null && valB !== null) {
+        const diff = valA - valB;
+        if (diff !== 0) return diff * dir;
+      }
+      return (b.volume1h - a.volume1h) * (dir === 1 ? -1 : 1);
+    });
+
+    return result;
+  }, [snapshot, search, cashStackCap, activeIndex, preset, filters, watchlistSet]);
+
+  const activeDeskItem = useMemo(() => {
+    if (!snapshot) return null;
+    if (deskItemId !== null) {
+      const found = snapshot.items.find((it) => it.id === deskItemId);
+      if (found) return found;
+    }
+    return filteredItems[0] ?? snapshot.topPicks[0] ?? snapshot.items[0] ?? null;
+  }, [snapshot, deskItemId, filteredItems]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredItems.slice(start, start + PAGE_SIZE);
+  }, [filteredItems, safePage]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, cashStackCap, activeIndex, preset, filters]);
+
+  const handleSortColumn = (field: SortField) => {
+    setFilters((prev) => ({
+      ...prev,
+      sortBy: field,
+      sortDir: prev.sortBy === field && prev.sortDir === 'desc' ? 'asc' : 'desc',
+    }));
+  };
+
+  const handlePresetChange = (nextPreset: ScannerPreset) => {
+    userSelectedPresetRef.current = true;
+    setActiveTab('market');
+    setPreset(nextPreset);
+    const def = getWikiListDef(nextPreset);
+    setFilters((prev) => ({
+      ...prev,
+      sortBy: def.defaultSortBy,
+      sortDir: def.defaultSortDir,
+    }));
+  };
+
+  const copyItemName = async (e: React.MouseEvent, item: MarketItem) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(item.name);
+      setCopiedId(item.id);
+      setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 1300);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
+  const activeFilterCount = [
+    filters.minPrice,
+    filters.maxPrice,
+    filters.minMargin,
+    filters.minRoi,
+    filters.minVol1h,
+    filters.members !== 'all' ? '1' : '',
+  ].filter(Boolean).length;
+
+  const sortArrow = (field: SortField) => {
+    if (filters.sortBy !== field) return null;
+    return <span className="ml-1 text-[var(--text)]">{filters.sortDir === 'desc' ? '↓' : '↑'}</span>;
+  };
+
+  const sortHeaderClass = (field: SortField) =>
+    `inline-flex items-center justify-end transition ${
+      filters.sortBy === field ? 'text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--accent)]'
+    }`;
+
+  const activeCashOption = CASH_STACK_OPTIONS.find((opt) => opt.value === cashStackCap);
+  const isScannerNav = activeTab === 'market' && preset !== 'watchlist';
+  const isWatchlistNav = activeTab === 'market' && preset === 'watchlist';
+  const isArbitrageNav = activeTab === 'arbitrage';
+  const isFlipsNav = activeTab === 'flips';
+  const isEvidenceNav = activeTab === 'evidence';
+  const isAlertsNav = activeTab === 'alerts';
+  const isSettingsNav = activeTab === 'settings';
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag !== 'INPUT' &&
+          tag !== 'TEXTAREA' &&
+          tag !== 'SELECT' &&
+          !target?.isContentEditable
+        ) {
+          e.preventDefault();
+          setCmdOpen(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const totalSummary = ledgerData?.totalSummary ?? null;
+  const accountSummaries = useMemo(
+    () => ledgerData?.accountSummaries ?? [],
+    [ledgerData?.accountSummaries]
+  );
+  const activeSummary = useMemo(() => {
+    if (!totalSummary) return null;
+    if (accountFilter === 'all') return totalSummary;
+    return accountSummaries.find((acc) => acc.accountName === accountFilter) ?? null;
+  }, [accountFilter, accountSummaries, totalSummary]);
+
+  useEffect(() => {
+    if (!resizingSidebar) return;
+    const handleMove = (e: PointerEvent) => {
+      const next = Math.max(180, Math.min(420, Math.round(e.clientX)));
+      setSidebarWidth(next);
+    };
+    const handleUp = () => {
+      setResizingSidebar(false);
+      try {
+        localStorage.setItem('osrs_ge_sidebar_width_v1', String(sidebarWidth));
+      } catch {}
+    };
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+    };
+  }, [resizingSidebar, sidebarWidth]);
+
+  const totalNeedsReviewCount = totalSummary?.needsReviewCount ?? 0;
+  const scopedNeedsReviewCount = activeSummary?.needsReviewCount ?? 0;
+
+  return (
+    <div className={`min-h-screen bg-[var(--bg)] text-[var(--text)] md:flex ${resizingSidebar ? 'select-none' : ''}`}>
+      {/* Desktop Sidebar (visible at md+ so split-screen users always see it) */}
+      {sidebarCollapsed ? (
+        <div className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-12 md:shrink-0 md:flex-col md:items-center md:border-r md:border-[var(--border)] md:bg-[var(--surface)] md:py-3">
+          <button
+            type="button"
+            onClick={() => {
+              setSidebarCollapsed(false);
+              try {
+                localStorage.setItem('osrs_ge_sidebar_collapsed_v1', '0');
+              } catch {}
+            }}
+            title="Expand sidebar"
+            className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)] transition hover:opacity-90"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        </div>
+      ) : (
+        <aside
+          style={{ width: `${sidebarWidth}px` }}
+          className="relative hidden md:sticky md:top-0 md:flex md:h-screen md:shrink-0 md:flex-col md:border-r md:border-[var(--border)] md:bg-[var(--surface)]"
+        >
+          {/* Draggable right-edge resize handle */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            title="Drag to resize sidebar"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              setResizingSidebar(true);
+            }}
+            className={`absolute top-0 right-0 z-20 h-full w-1.5 cursor-col-resize transition ${
+              resizingSidebar ? 'bg-[var(--accent)]' : 'bg-transparent hover:bg-[var(--accent)]/60'
+            }`}
+          />
+          {/* Brand */}
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3.5 py-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] text-[var(--text)]">
+                <TrendingUp className="h-4 w-4" />
+              </div>
+              <div className="text-xs font-bold tracking-wider text-[var(--text)]">GE TERMINAL</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarCollapsed(true);
+                try {
+                  localStorage.setItem('osrs_ge_sidebar_collapsed_v1', '1');
+                } catch {}
+              }}
+              title="Collapse sidebar for full-width view"
+              className="rounded-[var(--radius-btn)] p-1 text-[var(--muted)] transition hover:bg-[var(--canvas)] hover:text-[var(--text)]"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          </div>
+
+        {/* Navigation + Cash Stack + Wiki Lists */}
+        <div className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3.5">
+          {/* Workspace Nav */}
+          <div>
+            <div className="mb-1.5 px-1.5 text-[10px] font-bold tracking-wider text-[var(--dim)] uppercase">
+              Nav
+            </div>
+            <nav className="space-y-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('market');
+                  if (preset === 'watchlist') handlePresetChange('top_picks');
+                }}
+                title="Live GE market scanner, interactive chart desk, and flip finder"
+                className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                  isScannerNav
+                    ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                    : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Desk</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePresetChange('watchlist')}
+                title="View items you starred to track closely"
+                className={`flex w-full items-center justify-between rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                  isWatchlistNav
+                    ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                    : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Star className={`h-3.5 w-3.5 ${isWatchlistNav ? 'fill-[var(--accent)]' : ''}`} />
+                  <span>Watchlist</span>
+                </span>
+                <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[10px] text-[var(--accent)] tabular-nums">
+                  {watchlist.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('arbitrage')}
+                title="Unified Arbitrage Engine — Armour Sets (Box/Unpack), Potion Decanting, and Crafting Recipes"
+                className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                  isArbitrageNav
+                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                    : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                }`}
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+                <span>Arbitrage</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('flips')}
+                title="Personal FIFO flip ledger, realized P&L, tax paid, and unmatched sells"
+                className={`flex w-full items-center justify-between rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                  isFlipsNav
+                    ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                    : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>Ledger</span>
+                </span>
+                {totalNeedsReviewCount > 0 && (
+                  <span className="rounded-[var(--radius-btn)] border border-[var(--red)] bg-[var(--canvas)] px-1.5 py-0.5 text-[10px] text-[var(--red)] tabular-nums">
+                    {totalNeedsReviewCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('evidence')}
+                title="Deterministic Evidence-Based OSRS Flipper — triages open GE offers and sizes survival-gated buys"
+                className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                  isEvidenceNav
+                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                    : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Cpu className="h-3.5 w-3.5" />
+                <span>Evidence Bot</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('alerts')}
+                title="Price alerts (ABOVE/BELOW), Discord webhook notifications, and personal gear ignore list"
+                className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                  isAlertsNav
+                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                    : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5" />
+                <span>Alerts</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                title="Customize terminal theme, layout feel (Soft Glass Depth / Fluid / Crisp), and item icon size"
+                className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                  isSettingsNav
+                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                    : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span>Settings</span>
+              </button>
+            </nav>
+          </div>
+
+          {/* Cash Stack */}
+          <div>
+            <div className="mb-1.5 flex items-center justify-between px-1.5">
+              <span className="text-[10px] font-bold tracking-wider text-[var(--dim)] uppercase">
+                Cash Stack
+              </span>
+              {cashStackCap !== null && (
+                <button
+                  type="button"
+                  onClick={() => setCashStackCap(null)}
+                  className="text-[10px] text-[var(--muted)] hover:text-[var(--text)]"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {CASH_STACK_OPTIONS.map((opt) => {
+                const selected = cashStackCap === opt.value;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('market');
+                      setCashStackCap(opt.value);
+                    }}
+                    title={
+                      opt.value === null
+                        ? 'Show items at any GP price'
+                        : `Filter scanner to items with buy price ≤ ${opt.label} GP`
+                    }
+                    className={`rounded-[var(--radius-btn)] border px-1.5 py-1 text-[11px] font-bold transition ${
+                      selected
+                        ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                        : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Wiki Lists */}
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarListsCollapsed((prev) => {
+                  const next = !prev;
+                  try {
+                    localStorage.setItem('osrs_ge_sidebar_lists_collapsed_v1', next ? '1' : '0');
+                  } catch {}
+                  return next;
+                });
+              }}
+              title={sidebarListsCollapsed ? 'Expand Wiki Lists' : 'Collapse Wiki Lists'}
+              className="mb-1.5 flex w-full items-center justify-between gap-1.5 rounded-[var(--radius-btn)] px-1.5 py-0.5 text-left transition hover:bg-[var(--hover-surface)]"
+            >
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-wider text-[var(--dim)] uppercase">
+                {sidebarListsCollapsed ? (
+                  <ChevronRight className="h-3 w-3 text-[var(--accent)]" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 text-[var(--accent)]" />
+                )}
+                <span>Wiki Lists</span>
+              </span>
+              {sidebarListsCollapsed && (
+                <span className="truncate text-[10px] font-semibold text-[var(--accent)]">
+                  {SIDEBAR_WIKI_LISTS.find((d) => d.id === preset)?.label ?? 'Watchlist'}
+                </span>
+              )}
+            </button>
+            {!sidebarListsCollapsed && (
+              <div className="space-y-0.5 text-xs">
+                {SIDEBAR_WIKI_LISTS.map((def) => {
+                  const Icon = WIKI_LIST_ICONS[def.id];
+                  const active = activeTab === 'market' && preset === def.id;
+                  return (
+                    <button
+                      key={def.id}
+                      type="button"
+                      onClick={() => handlePresetChange(def.id)}
+                      title={WIKI_LIST_TOOLTIPS[def.id]}
+                      className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-btn)] border px-2 py-1.5 text-left transition ${
+                        active
+                          ? 'border-[var(--border)] bg-[var(--subtle)] font-bold text-[var(--text)]'
+                          : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Icon
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            active ? 'text-[var(--text)]' : 'text-[var(--dim)]'
+                          }`}
+                        />
+                        <span className="truncate">{def.label}</span>
+                      </span>
+                      <span className="shrink-0 text-[10px] text-[var(--dim)] tabular-nums">
+                        {snapshot ? wikiListCounts[def.id] : '—'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Sidebar Footer */}
+        <div className="mt-auto space-y-2 border-t border-[var(--border)] bg-[var(--canvas)] p-2.5 text-[11px]">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={toggleAiAdvisor}
+              className={`inline-flex items-center justify-center gap-1 rounded-[var(--radius-btn)] border px-2 py-1 font-bold transition ${
+                aiEnabled
+                  ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+              }`}
+              title="Toggle AI Advisor"
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>AI {aiEnabled ? 'On' : 'Off'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAutoRefresh((v) => !v)}
+              className={`inline-flex items-center justify-center gap-1 rounded-[var(--radius-btn)] border px-2 py-1 font-bold transition ${
+                autoRefresh
+                  ? 'border-[var(--green)] bg-[var(--green-bg)] text-[var(--green)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--dim)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+              }`}
+              title="Toggle 60s auto-refresh"
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  autoRefresh ? 'bg-[var(--green)]' : 'bg-[var(--dim)]'
+                }`}
+              />
+              <span>{autoRefresh ? 'Live 60s' : 'Paused'}</span>
+            </button>
+          </div>
+
+          {snapshot && (
+            <div className="flex items-center justify-between px-0.5 text-[10px] text-[var(--dim)]">
+              <span>Updated</span>
+              <span className="text-[var(--muted)] tabular-nums">
+                {new Date(snapshot.updatedAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                })}
+              </span>
+            </div>
+          )}
+        </div>
+      </aside>
+      )}
+
+      {/* Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
+        {/* Mobile Header */}
+        <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] md:hidden">
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <div className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] text-[var(--text)]">
+                <TrendingUp className="h-3.5 w-3.5" />
+              </div>
+              <span className="text-xs font-bold tracking-wider text-[var(--text)]">GE TERMINAL</span>
+            </div>
+
+            <nav className="flex items-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('market');
+                  if (preset === 'watchlist') handlePresetChange('top_picks');
+                }}
+                className={`rounded-[var(--radius-btn)] px-2 py-1 font-bold ${
+                  isScannerNav ? 'bg-[var(--subtle)] text-[var(--text)]' : 'text-[var(--muted)]'
+                }`}
+              >
+                Desk
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePresetChange('watchlist')}
+                className={`rounded-[var(--radius-btn)] px-2 py-1 font-bold ${
+                  isWatchlistNav ? 'bg-[var(--subtle)] text-[var(--text)]' : 'text-[var(--muted)]'
+                }`}
+              >
+                Watchlist ({watchlist.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('arbitrage')}
+                title="Sets, Decanting & Recipes Arbitrage"
+                className={`rounded-[var(--radius-btn)] px-2 py-1 font-bold ${
+                  isArbitrageNav ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]' : 'text-[var(--muted)]'
+                }`}
+              >
+                Arb
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('flips')}
+                className={`rounded-[var(--radius-btn)] px-2 py-1 font-bold ${
+                  isFlipsNav ? 'bg-[var(--subtle)] text-[var(--text)]' : 'text-[var(--muted)]'
+                }`}
+              >
+                Ledger{totalNeedsReviewCount > 0 ? ` (${totalNeedsReviewCount})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('evidence')}
+                title="Deterministic Evidence-Based OSRS Flipper"
+                className={`rounded-[var(--radius-btn)] px-2 py-1 font-bold ${
+                  isEvidenceNav ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]' : 'text-[var(--muted)]'
+                }`}
+              >
+                Evidence
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('alerts')}
+                title="Price alerts and personal gear ignore list"
+                className={`rounded-[var(--radius-btn)] px-2 py-1 font-bold ${
+                  isAlertsNav ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]' : 'text-[var(--muted)]'
+                }`}
+              >
+                Alerts
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                title="Customize theme, layout feel, and icon size"
+                className={`rounded-[var(--radius-btn)] px-2 py-1 font-bold ${
+                  isSettingsNav ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]' : 'text-[var(--muted)]'
+                }`}
+              >
+                Settings
+              </button>
+            </nav>
+
+            <div className="flex items-center gap-1 text-xs">
+              <button
+                type="button"
+                onClick={toggleAiAdvisor}
+                className={`rounded-[var(--radius-btn)] border p-1.5 ${
+                  aiEnabled
+                    ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                    : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)]'
+                }`}
+                aria-label="Toggle AI Advisor"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => loadSnapshot(true)}
+                disabled={refreshing}
+                className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-1.5 text-[var(--accent)]"
+                aria-label="Refresh market"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {activeTab === 'market' && (
+            <div className="flex items-center gap-1 overflow-x-auto border-t border-[var(--border-subtle)] px-3 py-1.5 text-[10px]">
+              {CASH_STACK_OPTIONS.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setCashStackCap(opt.value)}
+                  className={`shrink-0 rounded-[var(--radius-btn)] border px-2 py-0.5 font-bold ${
+                    cashStackCap === opt.value
+                      ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                      : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)]'
+                  }`}
+                >
+                  {opt.label === 'Any' ? 'Any' : `≤${opt.label}`}
+                </button>
+              ))}
+            </div>
+          )}
+        </header>
+
+        {/* Desktop Command Bar */}
+        <header className="sticky top-0 z-20 hidden items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-5 py-2.5 lg:flex">
+          {activeTab === 'market' ? (
+            <>
+              <div className="relative max-w-md flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search items..."
+                  className="w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] py-1.5 pr-3 pl-8 text-xs text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setCmdOpen(true)}
+                  title="Open Command Palette (Ctrl+K / ⌘K or /)"
+                  className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1.5 font-mono text-[11px] font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]"
+                >
+                  <span>⌘K</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowFilters((v) => !v)}
+                  title="Toggle advanced price, margin, ROI, volume, and P2P/F2P filters"
+                  className={`inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                    showFilters || activeFilterCount > 0
+                      ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                      : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+                </button>
+
+                <select
+                  value={filters.sortBy}
+                  onChange={(e) =>
+                    setFilters((prev) => ({ ...prev, sortBy: e.target.value as SortField }))
+                  }
+                  aria-label="Sort items by"
+                  title="Sort scanner table by flip score, net margin, ROI %, 4h profit, 1h volume, or 24h change"
+                  className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1.5 text-[11px] font-bold text-[var(--accent)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  <option value="score">Score</option>
+                  <option value="netMargin">Margin</option>
+                  <option value="roiPct">ROI %</option>
+                  <option value="potential4hProfit">4h Max</option>
+                  <option value="volume1h">1h Vol</option>
+                  <option value="change24hPct">24h %</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => setShowDesk((v) => !v)}
+                  title="Show or hide the interactive Live Desk chart and order ticket panel"
+                  className={`inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                    showDesk
+                      ? 'border-[var(--green)] bg-[var(--green-bg)] text-[var(--green)]'
+                      : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <Monitor className="h-3.5 w-3.5" />
+                  <span>Desk {showDesk ? 'On' : 'Off'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPulse((v) => !v)}
+                  aria-pressed={showPulse}
+                  title="Toggle Market Pulse strip — shows Top Picks, Top Gainers, and Top Losers (24h)"
+                  className={`inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                    showPulse
+                      ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--text)]'
+                      : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <BarChart3 className="h-3.5 w-3.5" />
+                  <span>Pulse</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => loadSnapshot(true)}
+                  disabled={refreshing}
+                  title="Refresh live OSRS Wiki market prices and ledger summary now"
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span>Sync</span>
+                </button>
+              </div>
+            </>
+          ) : activeTab === 'settings' ? (
+            <div className="flex w-full items-center justify-between text-xs">
+              <div className="font-bold tracking-wider text-[var(--text)]">
+                Settings — Theme, Feel &amp; Display
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('market')}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
+              >
+                <span>Back to Desk</span>
+              </button>
+            </div>
+          ) : activeTab === 'arbitrage' ? (
+            <div className="flex w-full items-center justify-between text-xs">
+              <div className="font-bold tracking-wider text-[var(--text)]">
+                Arbitrage — Sets, Decanting &amp; Recipes
+              </div>
+              <button
+                type="button"
+                onClick={() => loadSnapshot(true)}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span>Refresh Market</span>
+              </button>
+            </div>
+          ) : activeTab === 'alerts' ? (
+            <div className="flex w-full items-center justify-between text-xs">
+              <div className="font-bold tracking-wider text-[var(--text)]">
+                Alerts — Price Triggers, Discord Webhook &amp; Ignored Gear
+              </div>
+              <button
+                type="button"
+                onClick={() => loadSnapshot(true)}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span>Refresh Market</span>
+              </button>
+            </div>
+          ) : activeTab === 'evidence' ? (
+            <div className="flex w-full items-center justify-between text-xs">
+              <div className="font-bold tracking-wider text-[var(--text)]">
+                Evidence Bot — Deterministic Planner
+              </div>
+              <button
+                type="button"
+                onClick={() => loadSnapshot(true)}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span>Refresh Market</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex w-full items-center justify-between text-xs">
+              <div className="font-bold tracking-wider text-[var(--text)]">Ledger</div>
+              <button
+                type="button"
+                onClick={() => loadSnapshot(true)}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+          )}
+        </header>
+
+        {/* Main Workspace Body */}
+        <main className="w-full min-w-0 flex-1 space-y-3 overflow-x-hidden px-3.5 py-3.5 sm:px-5">
+          {activeTab === 'settings' ? (
+            <SettingsPanel />
+          ) : activeTab === 'alerts' ? (
+            <PriceAlertsPanel
+              items={snapshot?.items ?? []}
+              onSelectItemId={(id) => {
+                setActiveTab('market');
+                setDeskItemId(id);
+                setShowDesk(true);
+              }}
+            />
+          ) : activeTab === 'arbitrage' ? (
+            <ArbitragePanel
+              items={snapshot?.items ?? []}
+              onSelectItemId={(id) => {
+                setActiveTab('market');
+                setDeskItemId(id);
+                setShowDesk(true);
+              }}
+            />
+          ) : activeTab === 'flips' ? (
+            <MyFlipsView
+              marketItems={snapshot?.items ?? []}
+              accountFilter={accountFilter}
+              onAccountFilterChange={setAccountFilter}
+            />
+          ) : activeTab === 'evidence' ? (
+            <EvidencePlannerPanel
+              marketItems={snapshot?.items ?? []}
+              onSelectItemId={(id) => setDrawerItemId(id)}
+            />
+          ) : (
+            <>
+              {error && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-[var(--red-border)] bg-[var(--red-bg)] px-3 py-2 text-xs text-[var(--red)]">
+                  <span>Market error: {error}</span>
+                  <button
+                    type="button"
+                    disabled={refreshing}
+                    onClick={() => loadSnapshot(true)}
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--red-border)] bg-[var(--canvas)] px-2.5 py-1 font-bold text-[var(--red)] transition hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} />
+                    <span>{refreshing ? 'Retrying...' : 'Retry'}</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Top Session & Ledger Strip */}
+              <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-1.5 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold tracking-wider text-[var(--accent)] uppercase">
+                      Session &amp; Ledger
+                    </span>
+                    {totalSummary && (
+                      <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-0.5 text-[10px] font-bold tabular-nums">
+                        <span className="text-[var(--muted)]">TOTAL</span>
+                        <span
+                          className={
+                            totalSummary.realizedProfit >= 0
+                              ? 'text-[var(--green)]'
+                              : 'text-[var(--red)]'
+                          }
+                        >
+                          {formatSignedGp(totalSummary.realizedProfit)}
+                        </span>
+                        <span
+                          className={
+                            totalSummary.profitMarginPct >= 0
+                              ? 'text-[var(--green)]'
+                              : 'text-[var(--red)]'
+                          }
+                        >
+                          ({formatPercent(totalSummary.profitMarginPct)})
+                        </span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={accountFilter}
+                      onChange={(e) => setAccountFilter(e.target.value)}
+                      aria-label="Filter ledger by account"
+                      className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-[11px] font-bold text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="all">All Accounts (Total)</option>
+                      {accountSummaries.map((acc) => (
+                        <option key={acc.accountName} value={acc.accountName}>
+                          {acc.accountName} ({formatSignedGp(acc.realizedProfit)} ·{' '}
+                          {formatPercent(acc.profitMarginPct)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-3 lg:grid-cols-5">
+                  <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5">
+                    <div className="text-[10px] text-[var(--muted)]">NET P&amp;L</div>
+                    <div
+                      className={`mt-0.5 text-sm font-bold tabular-nums ${
+                        (activeSummary?.realizedProfit ?? 0) >= 0
+                          ? 'text-[var(--green)]'
+                          : 'text-[var(--red)]'
+                      }`}
+                    >
+                      {activeSummary ? formatSignedGp(activeSummary.realizedProfit) : '—'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5">
+                    <div className="text-[10px] text-[var(--muted)]">PROFIT MARGIN</div>
+                    <div className="mt-0.5 flex items-baseline gap-1.5 tabular-nums">
+                      <span
+                        className={`text-sm font-bold ${
+                          (activeSummary?.profitMarginPct ?? 0) >= 0
+                            ? 'text-[var(--green)]'
+                            : 'text-[var(--red)]'
+                        }`}
+                      >
+                        {activeSummary ? formatPercent(activeSummary.profitMarginPct) : '—'}
+                      </span>
+                      {activeSummary && activeSummary.matchedFlipsCount > 0 && (
+                        <span className="text-[10px] text-[var(--muted)]">
+                          {activeSummary.winRatePct.toFixed(0)}% win
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5">
+                    <div className="text-[10px] text-[var(--muted)]">TAX PAID</div>
+                    <div className="mt-0.5 text-sm font-bold text-[var(--accent)] tabular-nums">
+                      {activeSummary ? formatGp(activeSummary.totalTaxPaid) : '—'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5">
+                    <div className="text-[10px] text-[var(--muted)]">FLIPS</div>
+                    <div className="mt-0.5 text-sm font-bold text-[var(--text)] tabular-nums">
+                      {activeSummary
+                        ? activeSummary.matchedFlipsCount.toLocaleString('en-US')
+                        : '—'}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('flips')}
+                    title="Open Ledger to review unmatched sells that need a buy price or lot link"
+                    className={`col-span-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 text-left transition sm:col-span-1 ${
+                      scopedNeedsReviewCount > 0
+                        ? 'border-[var(--red)] bg-[var(--subtle)] hover:border-[var(--text)]'
+                        : 'border-[var(--border)] bg-[var(--canvas)] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    <div className="text-[10px] text-[var(--muted)]">REVIEW</div>
+                    <div
+                      className={`mt-0.5 text-sm font-bold tabular-nums ${
+                        scopedNeedsReviewCount > 0 ? 'text-[var(--red)]' : 'text-[var(--green)]'
+                      }`}
+                    >
+                      {activeSummary ? scopedNeedsReviewCount : '—'}
+                    </div>
+                  </button>
+                </div>
+
+                {/* Compact Per-Account Segregator Pill Row (when 2+ accounts exist) */}
+                {accountSummaries.length >= 2 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--canvas)] px-2.5 py-1.5 text-[10px]">
+                    {accountFilter !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setAccountFilter('all')}
+                        className="shrink-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                      >
+                        All
+                      </button>
+                    )}
+                    {accountSummaries.map((acc) => {
+                      const selected = accountFilter === acc.accountName;
+                      return (
+                        <button
+                          key={acc.accountName}
+                          type="button"
+                          onClick={() =>
+                            setAccountFilter(selected ? 'all' : acc.accountName)
+                          }
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border px-2 py-0.5 font-bold tabular-nums transition ${
+                            selected
+                              ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]'
+                          }`}
+                        >
+                          <span>{acc.accountName}</span>
+                          <span
+                            className={
+                              acc.realizedProfit >= 0 ? 'text-[var(--green)]' : 'text-[var(--red)]'
+                            }
+                          >
+                            {formatSignedGp(acc.realizedProfit)}
+                          </span>
+                          <span className="text-[var(--muted)]">
+                            {formatPercent(acc.profitMarginPct)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Next Suggestion Card */}
+              <NextSuggestionCard
+                items={snapshot?.items ?? []}
+                cashStackCap={cashStackCap}
+                membersFilter={filters.members}
+                activeItemId={activeDeskItem?.id ?? null}
+                onSelectItem={(item) => {
+                  setDeskItemId(item.id);
+                  setShowDesk(true);
+                }}
+              />
+
+              {/* Mobile Search & Controls */}
+              <div className="flex flex-col gap-2 lg:hidden">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search items..."
+                    className="w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] py-1.5 pr-3 pl-8 text-xs text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setShowDesk((v) => !v)}
+                    className={`rounded-[var(--radius-btn)] border px-2 py-1 font-bold ${
+                      showDesk
+                        ? 'border-[var(--green)] bg-[var(--green-bg)] text-[var(--green)]'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+                    }`}
+                  >
+                    Desk {showDesk ? 'On' : 'Off'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFilters((v) => !v)}
+                    className={`rounded-[var(--radius-btn)] border px-2 py-1 font-bold ${
+                      showFilters
+                        ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+                    }`}
+                  >
+                    Filters
+                  </button>
+                  <select
+                    value={filters.sortBy}
+                    onChange={(e) =>
+                      setFilters((prev) => ({ ...prev, sortBy: e.target.value as SortField }))
+                    }
+                    className="flex-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] font-bold text-[var(--accent)]"
+                  >
+                    <option value="score">Score</option>
+                    <option value="netMargin">Margin</option>
+                    <option value="roiPct">ROI %</option>
+                    <option value="potential4hProfit">4h Max</option>
+                    <option value="volume1h">1h Vol</option>
+                    <option value="change24hPct">24h %</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Advanced Filters Drawer */}
+              {showFilters && (
+                <div className="grid grid-cols-2 gap-2 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] p-3 sm:grid-cols-3 lg:grid-cols-7">
+                  <label className="text-[10px] text-[var(--muted)]">
+                    Min Buy
+                    <FormattedNumberInput
+                      value={filters.minPrice}
+                      onValueChange={(val) =>
+                        setFilters((prev) => ({ ...prev, minPrice: val }))
+                      }
+                      placeholder="e.g. 1k"
+                      className="mt-1 w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </label>
+                  <label className="text-[10px] text-[var(--muted)]">
+                    Max Buy
+                    <FormattedNumberInput
+                      value={filters.maxPrice}
+                      onValueChange={(val) =>
+                        setFilters((prev) => ({ ...prev, maxPrice: val }))
+                      }
+                      placeholder="e.g. 50m"
+                      className="mt-1 w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </label>
+                  <label className="text-[10px] text-[var(--muted)]">
+                    Min Margin
+                    <FormattedNumberInput
+                      value={filters.minMargin}
+                      onValueChange={(val) =>
+                        setFilters((prev) => ({ ...prev, minMargin: val }))
+                      }
+                      placeholder="e.g. 5k"
+                      className="mt-1 w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </label>
+                  <label className="text-[10px] text-[var(--muted)]">
+                    Min ROI %
+                    <FormattedNumberInput
+                      allowDecimal
+                      value={filters.minRoi}
+                      onValueChange={(val) => setFilters((prev) => ({ ...prev, minRoi: val }))}
+                      placeholder="1.5"
+                      className="mt-1 w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </label>
+                  <label className="text-[10px] text-[var(--muted)]">
+                    Min 1h Vol
+                    <FormattedNumberInput
+                      value={filters.minVol1h}
+                      onValueChange={(val) =>
+                        setFilters((prev) => ({ ...prev, minVol1h: val }))
+                      }
+                      placeholder="e.g. 100"
+                      className="mt-1 w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </label>
+                  <label className="text-[10px] text-[var(--muted)]">
+                    Members
+                    <select
+                      value={filters.members}
+                      onChange={(e) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          members: e.target.value as MembersFilter,
+                        }))
+                      }
+                      className="mt-1 w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="all">All</option>
+                      <option value="members">P2P</option>
+                      <option value="f2p">F2P</option>
+                    </select>
+                  </label>
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilters(DEFAULT_FILTERS);
+                        setCashStackCap(null);
+                      }}
+                      className="w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 text-xs font-bold text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Live Desk Panel (fallback at top only when selected item is not on current table page) */}
+              {showDesk &&
+                activeDeskItem &&
+                !pageItems.some((i) => i.id === activeDeskItem.id) && (
+                  <div className="min-w-0 w-full overflow-x-hidden">
+                    <LiveDeskPanel
+                      item={activeDeskItem}
+                      isWatchlisted={watchlistSet.has(activeDeskItem.id)}
+                      cashStackCap={cashStackCap}
+                      onToggleWatchlist={toggleWatchlist}
+                      onOpenFullDrawer={() => setDrawerItemId(activeDeskItem.id)}
+                    />
+                  </div>
+                )}
+
+              {/* Optional Market Pulse Strip (Top Picks / Top Gainers / Top Losers) */}
+              {showPulse &&
+                (snapshot ? (
+                  <MarketOverviewCards
+                    topGainers={snapshot.topGainers}
+                    topLosers={snapshot.topLosers}
+                    topPicks={snapshot.topPicks}
+                    onSelectItem={(item) => setDeskItemId(item.id)}
+                  />
+                ) : (
+                  <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs text-[var(--muted)]">
+                    <span>
+                      {loading || refreshing
+                        ? 'Loading Market Pulse (Top Picks, Top Gainers, Top Losers)...'
+                        : 'Market Pulse unavailable until live market snapshot loads.'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={refreshing}
+                      onClick={() => loadSnapshot(true)}
+                      className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 font-bold text-[var(--accent)] hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} />
+                      <span>{refreshing ? 'Retrying...' : 'Retry'}</span>
+                    </button>
+                  </section>
+                ))}
+
+              {/* Optional On-Demand AI Advisor */}
+              {aiEnabled && (
+                <AiAdvisorPanel
+                  membersFilter={filters.members}
+                  onSelectItemId={(id) => {
+                    setDeskItemId(id);
+                    setShowDesk(true);
+                  }}
+                />
+              )}
+
+              {/* Market Indexes Strip (FlipSmart-inspired economy baskets) */}
+              <MarketIndexesStrip
+                items={snapshot?.items ?? []}
+                activeIndexId={activeIndex?.id ?? null}
+                onSelectIndex={setActiveIndex}
+              />
+
+              {/* Horizontal Wiki Lists Bar (Collapsible + Editable) */}
+              <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setListsCollapsed((prev) => {
+                        const next = !prev;
+                        try {
+                          localStorage.setItem('osrs_ge_lists_collapsed_v1', next ? '1' : '0');
+                        } catch {}
+                        return next;
+                      });
+                    }}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                    title={listsCollapsed ? 'Expand Wiki Lists' : 'Collapse Wiki Lists'}
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[var(--dim)] uppercase">
+                      {listsCollapsed ? (
+                        <ChevronRight className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      )}
+                      <span>WIKI LISTS</span>
+                      {hiddenLists.length > 0 && (
+                        <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1 py-px text-[9px] font-normal text-[var(--muted)] normal-case">
+                          {WIKI_LIST_DEFS.length - hiddenLists.length}/{WIKI_LIST_DEFS.length} shown
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-mono text-[10px] text-[var(--muted)]">
+                      {listsCollapsed
+                        ? `${WIKI_LIST_DEFS.find((d) => d.id === preset)?.label ?? 'Custom'} (collapsed)`
+                        : 'Click to collapse'}
+                    </span>
+                  </button>
+                  {!listsCollapsed && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      {editingLists && hiddenLists.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHiddenLists([]);
+                            try {
+                              localStorage.setItem('osrs_ge_hidden_lists_v1', '[]');
+                            } catch {}
+                          }}
+                          className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]"
+                          title="Show all scanner pills"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setEditingLists((v) => !v)}
+                        title={editingLists ? 'Done editing visible Wiki Lists' : 'Show or hide Wiki List pills'}
+                        className={`inline-flex items-center gap-1 rounded-[var(--radius-btn)] border px-1.5 py-0.5 text-[10px] font-bold transition ${
+                          editingLists
+                            ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                            : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        <Pencil className="h-2.5 w-2.5" />
+                        <span>{editingLists ? 'Done' : 'Edit'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {!listsCollapsed && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {WIKI_LIST_DEFS.filter(
+                      (def) => editingLists || !hiddenLists.includes(def.id) || preset === def.id
+                    ).map((def) => {
+                      const active = preset === def.id;
+                      const isHidden = hiddenLists.includes(def.id);
+                      const count = snapshot ? wikiListCounts[def.id] : null;
+                      return (
+                        <button
+                          key={def.id}
+                          type="button"
+                          onClick={() => {
+                            if (editingLists) {
+                              setHiddenLists((prev) => {
+                                const next = prev.includes(def.id)
+                                  ? prev.filter((id) => id !== def.id)
+                                  : [...prev, def.id];
+                                try {
+                                  localStorage.setItem('osrs_ge_hidden_lists_v1', JSON.stringify(next));
+                                } catch {}
+                                return next;
+                              });
+                            } else {
+                              handlePresetChange(def.id);
+                            }
+                          }}
+                          title={
+                            editingLists
+                              ? isHidden
+                                ? `Click to show "${def.label}"`
+                                : `Click to hide "${def.label}"`
+                              : WIKI_LIST_TOOLTIPS[def.id]
+                          }
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border px-2 py-1 text-[11px] font-bold transition ${
+                            editingLists
+                              ? isHidden
+                                ? 'border-dashed border-[var(--border)] bg-[var(--canvas)] text-[var(--dim)] opacity-55 hover:border-[var(--accent)] hover:opacity-100'
+                                : 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                              : active
+                                ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {editingLists && (
+                            <span className="text-[10px]">{isHidden ? '+' : '✓'}</span>
+                          )}
+                          <span>{def.label}</span>
+                          {!editingLists && (
+                            <span
+                              className={`rounded-[var(--radius-btn)] px-1 py-0.5 text-[10px] tabular-nums ${
+                                active
+                                  ? 'bg-[var(--canvas)] text-[var(--accent)]'
+                                  : 'bg-[var(--subtle)] text-[var(--dim)]'
+                              }`}
+                            >
+                              {count !== null ? count.toLocaleString('en-US') : '—'}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Results Bar & Pagination */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
+                <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                  <span>
+                    <strong className="text-[var(--text)]">
+                      {filteredItems.length.toLocaleString('en-US')}
+                    </strong>
+                    {snapshot ? ` / ${snapshot.totalItems.toLocaleString('en-US')}` : ''} items
+                  </span>
+                  {activeCashOption && activeCashOption.value !== null && (
+                    <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text)]">
+                      ≤ {activeCashOption.label}
+                    </span>
+                  )}
+                  {activeIndex && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveIndex(null)}
+                      title="Clear Market Index filter"
+                      className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-fg)] transition hover:opacity-85"
+                    >
+                      <span>Index: {activeIndex.name}</span>
+                      <span>×</span>
+                    </button>
+                  )}
+                </div>
+
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] p-1 text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="text-[var(--accent)] tabular-nums">
+                      {safePage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] p-1 text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] disabled:opacity-40"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Flip Finder Table */}
+              {loading ? (
+                <div className="space-y-1.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3">
+                  {Array.from({ length: 8 }).map((_, idx) => (
+                    <div key={idx} className="h-10 animate-pulse bg-[var(--subtle)]" />
+                  ))}
+                </div>
+              ) : pageItems.length === 0 ? (
+                <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-4 py-10 text-center text-xs text-[var(--muted)]">
+                  {preset === 'watchlist' && watchlist.length === 0
+                    ? 'Watchlist is empty.'
+                    : 'No items match.'}
+                </div>
+              ) : (
+                <>
+                  {/* Desktop Table */}
+                  <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] md:block">
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead className="border-b border-[var(--border)] bg-[var(--subtle)] text-[10px] font-bold tracking-wider text-[var(--muted)] uppercase">
+                          <tr>
+                            <th className="w-8 px-2.5 py-2.5" />
+                            <th className="px-2.5 py-2.5">Item</th>
+                            <th className="px-2.5 py-2.5 text-right">Buy</th>
+                            <th className="px-2.5 py-2.5 text-right">Sell</th>
+                            <th className="px-2.5 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleSortColumn('netMargin')}
+                                className={sortHeaderClass('netMargin')}
+                              >
+                                Margin{sortArrow('netMargin')}
+                              </button>
+                            </th>
+                            <th className="px-2.5 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleSortColumn('roiPct')}
+                                className={sortHeaderClass('roiPct')}
+                              >
+                                ROI{sortArrow('roiPct')}
+                              </button>
+                            </th>
+                            <th className="hidden px-2.5 py-2.5 text-right xl:table-cell">
+                              <button
+                                type="button"
+                                onClick={() => handleSortColumn('potential4hProfit')}
+                                className={sortHeaderClass('potential4hProfit')}
+                              >
+                                4h Max{sortArrow('potential4hProfit')}
+                              </button>
+                            </th>
+                            <th className="px-2.5 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleSortColumn('volume1h')}
+                                className={sortHeaderClass('volume1h')}
+                              >
+                                1h Vol{sortArrow('volume1h')}
+                              </button>
+                            </th>
+                            <th className="hidden px-2.5 py-2.5 text-right xl:table-cell">
+                              <button
+                                type="button"
+                                onClick={() => handleSortColumn('change24hPct')}
+                                className={sortHeaderClass('change24hPct')}
+                              >
+                                24h %{sortArrow('change24hPct')}
+                              </button>
+                            </th>
+                            <th className="px-2.5 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleSortColumn('score')}
+                                className={sortHeaderClass('score')}
+                              >
+                                Score{sortArrow('score')}
+                              </button>
+                            </th>
+                            <th className="w-8 px-2 py-2.5" />
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-subtle)]">
+                          {pageItems.map((item) => {
+                            const starred = watchlistSet.has(item.id);
+                            const isSelected = activeDeskItem?.id === item.id;
+                            const isExpanded = showDesk && isSelected;
+                            return (
+                              <Fragment key={item.id}>
+                                <tr
+                                  onClick={() => {
+                                    if (isExpanded) {
+                                      setShowDesk(false);
+                                    } else {
+                                      setDeskItemId(item.id);
+                                      setShowDesk(true);
+                                    }
+                                  }}
+                                  className={`cursor-pointer transition ${
+                                    isExpanded
+                                      ? 'bg-[var(--accent-bg)] shadow-[inset_3px_0_0_var(--accent)]'
+                                      : isSelected
+                                        ? 'bg-[var(--subtle)] shadow-[inset_2px_0_0_var(--accent)] hover:bg-[var(--hover-row)]'
+                                        : 'odd:bg-[var(--surface)] even:bg-[var(--subtle)] hover:bg-[var(--hover-row)] hover:shadow-[inset_2px_0_0_var(--accent)]'
+                                  }`}
+                                >
+                                <td
+                                  className="px-2.5 py-2"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleWatchlist(item.id);
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    className="text-[var(--dim)] hover:text-[var(--text)]"
+                                    aria-label={starred ? 'Remove from watchlist' : 'Star item'}
+                                  >
+                                    <Star
+                                      className={`h-3.5 w-3.5 ${
+                                        starred ? 'fill-[var(--accent)] text-[var(--accent)]' : ''
+                                      }`}
+                                    />
+                                  </button>
+                                </td>
+                                <td className="px-2.5 py-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="osrs-item-icon-frame flex shrink-0 items-center justify-center rounded-[var(--radius-btn)] border p-1">
+                                      <img
+                                        src={getWikiIconUrl(item.icon)}
+                                        alt={item.name}
+                                        loading="lazy"
+                                        style={{
+                                          width: 'var(--item-icon-size)',
+                                          height: 'var(--item-icon-size)',
+                                        }}
+                                        className="osrs-item-icon object-contain"
+                                        onError={(e) => {
+                                          (e.currentTarget as HTMLImageElement).style.display =
+                                            'none';
+                                        }}
+                                      />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="truncate font-bold text-[var(--text)]">
+                                          {item.name}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => copyItemName(e, item)}
+                                          className="rounded-[var(--radius-btn)] p-0.5 text-[var(--dim)] hover:text-[var(--text)]"
+                                          title="Copy item name"
+                                        >
+                                          {copiedId === item.id ? (
+                                            <Check className="h-3 w-3 text-[var(--green)]" />
+                                          ) : (
+                                            <Copy className="h-3 w-3" />
+                                          )}
+                                        </button>
+                                      </div>
+                                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-[var(--muted)]">
+                                        <span>
+                                          Lim {item.buyLimit ? formatCompactNumber(item.buyLimit) : '—'}{' '}
+                                          · {item.members ? 'P2P' : 'F2P'}
+                                        </span>
+                                        {computeItemSignals(item).badges.map((badge) => (
+                                          <span
+                                            key={badge.id}
+                                            title={badge.reason}
+                                            className={`rounded-[4px] border px-1 py-px font-mono text-[9px] font-bold leading-tight ${SIGNAL_BADGE_CLASSES[badge.tone]}`}
+                                          >
+                                            {badge.label}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-bold text-[var(--buy)] tabular-nums">
+                                  {formatGp(item.buyPrice)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-bold text-[var(--sell)] tabular-nums">
+                                  {formatGp(item.sellPrice)}
+                                </td>
+                                <td
+                                  className={`px-2.5 py-2 text-right font-bold tabular-nums ${
+                                    item.netMargin > 0
+                                      ? 'text-[var(--green)]'
+                                      : item.netMargin < 0
+                                        ? 'text-[var(--red)]'
+                                        : 'text-[var(--dim)]'
+                                  }`}
+                                >
+                                  {formatSignedGp(item.netMargin)}
+                                </td>
+                                <td
+                                  className={`px-2.5 py-2 text-right tabular-nums ${
+                                    item.roiPct > 0
+                                      ? 'text-[var(--green)]'
+                                      : item.roiPct < 0
+                                        ? 'text-[var(--red)]'
+                                        : 'text-[var(--dim)]'
+                                  }`}
+                                >
+                                  {formatPercent(item.roiPct)}
+                                </td>
+                                <td className="hidden px-2.5 py-2 text-right text-[var(--accent)] tabular-nums xl:table-cell">
+                                  {formatGp(item.potential4hProfit)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right text-[var(--muted)] tabular-nums">
+                                  {formatCompactNumber(item.volume1h)}
+                                </td>
+                                <td
+                                  className={`hidden px-2.5 py-2 text-right tabular-nums xl:table-cell ${
+                                    (item.change24hPct ?? 0) > 0
+                                      ? 'text-[var(--green)]'
+                                      : (item.change24hPct ?? 0) < 0
+                                        ? 'text-[var(--red)]'
+                                        : 'text-[var(--dim)]'
+                                  }`}
+                                >
+                                  {formatPercent(item.change24hPct)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right">
+                                  <span
+                                    title={computeItemSignals(item)
+                                      .breakdown.factors.map((f) => `${f.label}: ${f.score}/${f.max} (${f.detail})`)
+                                      .join(' • ')}
+                                    className={`inline-block cursor-help rounded-[var(--radius-btn)] border px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${TIER_STYLES[item.tier]}`}
+                                  >
+                                    {item.score}
+                                  </span>
+                                </td>
+                                <td
+                                  className="px-2 py-2 text-right"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDrawerItemId(item.id);
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-1 text-[var(--muted)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]"
+                                    title="Open chart"
+                                  >
+                                    <Maximize2 className="h-3 w-3" />
+                                  </button>
+                                </td>
+                                </tr>
+                                {isExpanded && (
+                                  <tr className="bg-[var(--canvas)]">
+                                    <td colSpan={10} className="p-2.5">
+                                      <LiveDeskPanel
+                                        item={item}
+                                        isWatchlisted={starred}
+                                        cashStackCap={cashStackCap}
+                                        onToggleWatchlist={toggleWatchlist}
+                                        onOpenFullDrawer={() => setDrawerItemId(item.id)}
+                                      />
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Mobile Cards */}
+                  <div className="space-y-2 md:hidden">
+                    {pageItems.map((item) => {
+                      const starred = watchlistSet.has(item.id);
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => {
+                            setDeskItemId(item.id);
+                            setDrawerItemId(item.id);
+                          }}
+                          className="cursor-pointer rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3 active:bg-[var(--subtle)]"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="osrs-item-icon-frame flex shrink-0 items-center justify-center rounded-[var(--radius-btn)] border p-1">
+                                <img
+                                  src={getWikiIconUrl(item.icon)}
+                                  alt={item.name}
+                                  loading="lazy"
+                                  style={{
+                                    width: 'var(--item-icon-size)',
+                                    height: 'var(--item-icon-size)',
+                                  }}
+                                  className="osrs-item-icon object-contain"
+                                  onError={(e) => {
+                                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                  }}
+                                />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-bold text-[var(--text)]">
+                                  {item.name}
+                                </div>
+                                <div className="text-[10px] text-[var(--muted)]">
+                                  Vol {formatCompactNumber(item.volume1h)} · Lim{' '}
+                                  {item.buyLimit ? formatCompactNumber(item.buyLimit) : '—'}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`rounded-[var(--radius-btn)] border px-1.5 py-0.5 text-[10px] font-bold ${TIER_STYLES[item.tier]}`}
+                              >
+                                {item.score}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleWatchlist(item.id);
+                                }}
+                                className="p-1 text-[var(--dim)]"
+                              >
+                                <Star
+                                  className={`h-3.5 w-3.5 ${
+                                    starred ? 'fill-[var(--accent)] text-[var(--accent)]' : ''
+                                  }`}
+                                />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]">
+                            <div>
+                              <div className="text-[9px] text-[var(--muted)]">BUY / SELL</div>
+                              <div className="tabular-nums">
+                                <span className="text-[var(--green)]">{formatGp(item.buyPrice)}</span> /{' '}
+                                <span className="text-[var(--text)]">{formatGp(item.sellPrice)}</span>
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[9px] text-[var(--muted)]">MARGIN</div>
+                              <div
+                                className={`font-bold tabular-nums ${
+                                  item.netMargin >= 0 ? 'text-[var(--green)]' : 'text-[var(--red)]'
+                                }`}
+                              >
+                                {formatSignedGp(item.netMargin)}
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <div className="text-[9px] text-[var(--muted)]">ROI</div>
+                              <div className="font-bold text-[var(--accent)] tabular-nums">
+                                {formatPercent(item.roiPct)}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      <ItemDetailDrawer
+        item={drawerItem}
+        isWatchlisted={drawerItem ? watchlistSet.has(drawerItem.id) : false}
+        onToggleWatchlist={toggleWatchlist}
+        onClose={() => setDrawerItemId(null)}
+      />
+
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        items={snapshot?.items ?? []}
+        accounts={accountSummaries.map((acc) => acc.accountName)}
+        onSelectItem={(item) => {
+          setActiveTab('market');
+          setDeskItemId(item.id);
+          setShowDesk(true);
+        }}
+        onNavigateTab={(tab) => setActiveTab(tab)}
+        onSelectAccount={(account) => setAccountFilter(account)}
+      />
+    </div>
+  );
+}

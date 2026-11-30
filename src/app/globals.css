@@ -1,0 +1,446 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Default: Cyberpunk + Soft Glass Depth + 32px Icons */
+:root,
+[data-theme="cyberpunk"] {
+  color-scheme: dark;
+  --bg: #080a12;
+  --bg-glow: radial-gradient(circle at 15% 0%, rgba(0, 229, 204, 0.08), transparent 42%),
+    radial-gradient(circle at 88% 12%, rgba(244, 63, 142, 0.08), transparent 42%);
+  --canvas: #0d101d;
+  --surface: #13172a;
+  --surface-glass: rgba(19, 23, 42, 0.88);
+  --subtle: #1a2038;
+  --hover-row: #232c4d;
+  --hover-surface: #252f52;
+  --border: #2a3254;
+  --border-subtle: #1e2440;
+
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --dim: #64748b;
+
+  --accent: #22d3ee;
+  --accent-bg: rgba(34, 211, 238, 0.16);
+  --accent-fg: #cffafe;
+  --accent-text: #08121a;
+
+  /* Distinct Buy (Emerald) vs Sell (Rose/Amber) */
+  --buy: #10b981;
+  --buy-bg: rgba(16, 185, 129, 0.16);
+  --buy-border: rgba(16, 185, 129, 0.45);
+  --buy-fg: #a7f3d0;
+
+  --sell: #f43f8e;
+  --sell-bg: rgba(244, 63, 142, 0.16);
+  --sell-border: rgba(244, 63, 142, 0.45);
+  --sell-fg: #fbcfe8;
+
+  --green: #34d399;
+  --green-bg: rgba(52, 211, 153, 0.14);
+  --green-border: rgba(52, 211, 153, 0.42);
+
+  --red: #fb7185;
+  --red-bg: rgba(251, 113, 133, 0.14);
+  --red-border: rgba(251, 113, 133, 0.42);
+
+  --buy-line: #10b981;
+  --sell-line: #f43f8e;
+  --band-fill: rgba(34, 211, 238, 0.12);
+
+  --icon-frame-bg: rgba(255, 255, 255, 0.08);
+  --icon-frame-border: rgba(255, 255, 255, 0.18);
+}
+
+[data-theme="parchment"] {
+  color-scheme: light;
+  --bg: #faf7f2;
+  --bg-glow: radial-gradient(circle at 18% 0%, rgba(180, 83, 9, 0.06), transparent 45%),
+    radial-gradient(circle at 85% 15%, rgba(21, 128, 61, 0.04), transparent 40%);
+  --canvas: #f3ede2;
+  --surface: #ffffff;
+  --surface-glass: rgba(255, 255, 255, 0.88);
+  --subtle: #efe7d8;
+  --hover-row: #e6d7be;
+  --hover-surface: #e4d4b7;
+  --border: #d6c8b0;
+  --border-subtle: #e7decb;
+
+  --text: #1c1917;
+  --muted: #57534e;
+  --dim: #78716c;
+
+  --accent: #b45309;
+  --accent-bg: #fef3c7;
+  --accent-fg: #78350f;
+  --accent-text: #ffffff;
+
+  --buy: #15803d;
+  --buy-bg: #dcfce7;
+  --buy-border: #86efac;
+  --buy-fg: #14532d;
+
+  --sell: #b45309;
+  --sell-bg: #fef3c7;
+  --sell-border: #fcd34d;
+  --sell-fg: #78350f;
+
+  --green: #15803d;
+  --green-bg: #dcfce7;
+  --green-border: #86efac;
+
+  --red: #dc2626;
+  --red-bg: #fee2e2;
+  --red-border: #fca5a5;
+
+  --buy-line: #15803d;
+  --sell-line: #b45309;
+  --band-fill: rgba(180, 83, 9, 0.12);
+
+  --icon-frame-bg: rgba(255, 255, 255, 0.92);
+  --icon-frame-border: rgba(120, 53, 15, 0.18);
+}
+
+[data-theme="obsidianAmber"] {
+  color-scheme: dark;
+  --bg: #09090b;
+  --bg-glow: radial-gradient(circle at 20% 0%, rgba(217, 119, 6, 0.08), transparent 48%);
+  --canvas: #111114;
+  --surface: #16161a;
+  --surface-glass: rgba(22, 22, 26, 0.88);
+  --subtle: #1f1b16;
+  --hover-row: #2e251b;
+  --hover-surface: #33291d;
+  --border: #3a2e21;
+  --border-subtle: #262019;
+
+  --text: #f5f0e6;
+  --muted: #b5a48e;
+  --dim: #7c6f5e;
+
+  --accent: #f59e0b;
+  --accent-bg: rgba(245, 158, 11, 0.18);
+  --accent-fg: #fef3c7;
+  --accent-text: #09090b;
+
+  --buy: #22c55e;
+  --buy-bg: rgba(34, 197, 94, 0.16);
+  --buy-border: rgba(34, 197, 94, 0.45);
+  --buy-fg: #bbf7d0;
+
+  --sell: #f59e0b;
+  --sell-bg: rgba(245, 158, 11, 0.16);
+  --sell-border: rgba(245, 158, 11, 0.45);
+  --sell-fg: #fde68a;
+
+  --green: #4ade80;
+  --green-bg: rgba(74, 222, 128, 0.14);
+  --green-border: rgba(74, 222, 128, 0.4);
+
+  --red: #f87171;
+  --red-bg: rgba(248, 113, 113, 0.14);
+  --red-border: rgba(248, 113, 113, 0.4);
+
+  --buy-line: #22c55e;
+  --sell-line: #f59e0b;
+  --band-fill: rgba(245, 158, 11, 0.12);
+
+  --icon-frame-bg: rgba(255, 224, 180, 0.08);
+  --icon-frame-border: rgba(245, 158, 11, 0.24);
+}
+
+[data-theme="mint"] {
+  color-scheme: dark;
+  --bg: #081012;
+  --bg-glow: radial-gradient(circle at 20% 0%, rgba(52, 211, 153, 0.08), transparent 48%);
+  --canvas: #0c1619;
+  --surface: #111e22;
+  --surface-glass: rgba(17, 30, 34, 0.88);
+  --subtle: #16272c;
+  --hover-row: #1d383f;
+  --hover-surface: #213e46;
+  --border: #223e45;
+  --border-subtle: #182d33;
+
+  --text: #ecfdf5;
+  --muted: #94b5ae;
+  --dim: #5d7e77;
+
+  --accent: #34d399;
+  --accent-bg: rgba(52, 211, 153, 0.18);
+  --accent-fg: #d1fae5;
+  --accent-text: #062118;
+
+  --buy: #34d399;
+  --buy-bg: rgba(52, 211, 153, 0.16);
+  --buy-border: rgba(52, 211, 153, 0.45);
+  --buy-fg: #a7f3d0;
+
+  --sell: #38bdf8;
+  --sell-bg: rgba(56, 189, 248, 0.16);
+  --sell-border: rgba(56, 189, 248, 0.45);
+  --sell-fg: #bae6fd;
+
+  --green: #34d399;
+  --green-bg: rgba(52, 211, 153, 0.14);
+  --green-border: rgba(52, 211, 153, 0.4);
+
+  --red: #fb7185;
+  --red-bg: rgba(251, 113, 133, 0.14);
+  --red-border: rgba(251, 113, 133, 0.42);
+
+  --buy-line: #34d399;
+  --sell-line: #38bdf8;
+  --band-fill: rgba(52, 211, 153, 0.12);
+
+  --icon-frame-bg: rgba(255, 255, 255, 0.08);
+  --icon-frame-border: rgba(52, 211, 153, 0.22);
+}
+
+[data-theme="nordic"] {
+  color-scheme: light;
+  --bg: #f3f6fa;
+  --bg-glow: radial-gradient(circle at 18% 0%, rgba(2, 132, 199, 0.06), transparent 45%);
+  --canvas: #e9eff6;
+  --surface: #ffffff;
+  --surface-glass: rgba(255, 255, 255, 0.9);
+  --subtle: #eef3f8;
+  --hover-row: #dbe9f6;
+  --hover-surface: #d4e5f5;
+  --border: #cbd5e1;
+  --border-subtle: #e2e8f0;
+
+  --text: #0f172a;
+  --muted: #475569;
+  --dim: #64748b;
+
+  --accent: #0284c7;
+  --accent-bg: #e0f2fe;
+  --accent-fg: #0c4a6e;
+  --accent-text: #ffffff;
+
+  --buy: #15803d;
+  --buy-bg: #dcfce7;
+  --buy-border: #86efac;
+  --buy-fg: #14532d;
+
+  --sell: #0369a1;
+  --sell-bg: #e0f2fe;
+  --sell-border: #7dd3fc;
+  --sell-fg: #0c4a6e;
+
+  --green: #16a34a;
+  --green-bg: #dcfce7;
+  --green-border: #86efac;
+
+  --red: #dc2626;
+  --red-bg: #fee2e2;
+  --red-border: #fca5a5;
+
+  --buy-line: #15803d;
+  --sell-line: #0284c7;
+  --band-fill: rgba(2, 132, 199, 0.12);
+
+  --icon-frame-bg: rgba(255, 255, 255, 0.92);
+  --icon-frame-border: rgba(15, 23, 42, 0.12);
+}
+
+[data-theme="forest"] {
+  color-scheme: dark;
+  --bg: #08100c;
+  --bg-glow: radial-gradient(circle at 20% 0%, rgba(74, 222, 128, 0.08), transparent 48%);
+  --canvas: #0c1711;
+  --surface: #112018;
+  --surface-glass: rgba(17, 32, 24, 0.88);
+  --subtle: #172b20;
+  --hover-row: #203d2d;
+  --hover-surface: #254533;
+  --border: #254434;
+  --border-subtle: #1a3125;
+
+  --text: #f0fdf4;
+  --muted: #94b39f;
+  --dim: #5d7a68;
+
+  --accent: #4ade80;
+  --accent-bg: rgba(74, 222, 128, 0.18);
+  --accent-fg: #dcfce7;
+  --accent-text: #062110;
+
+  --buy: #4ade80;
+  --buy-bg: rgba(74, 222, 128, 0.16);
+  --buy-border: rgba(74, 222, 128, 0.45);
+  --buy-fg: #bbf7d0;
+
+  --sell: #eab308;
+  --sell-bg: rgba(234, 179, 8, 0.16);
+  --sell-border: rgba(234, 179, 8, 0.45);
+  --sell-fg: #fef08a;
+
+  --green: #4ade80;
+  --green-bg: rgba(74, 222, 128, 0.14);
+  --green-border: rgba(74, 222, 128, 0.4);
+
+  --red: #f87171;
+  --red-bg: rgba(248, 113, 113, 0.14);
+  --red-border: rgba(248, 113, 113, 0.42);
+
+  --buy-line: #4ade80;
+  --sell-line: #eab308;
+  --band-fill: rgba(74, 222, 128, 0.12);
+
+  --icon-frame-bg: rgba(255, 255, 255, 0.08);
+  --icon-frame-border: rgba(74, 222, 128, 0.22);
+}
+
+[data-theme="mono"] {
+  color-scheme: dark;
+  --bg: #09090b;
+  --bg-glow: none;
+  --canvas: #101014;
+  --surface: #16161b;
+  --surface-glass: rgba(22, 22, 27, 0.9);
+  --subtle: #1e1e24;
+  --hover-row: #2b2b34;
+  --hover-surface: #30303a;
+  --border: #303038;
+  --border-subtle: #222228;
+
+  --text: #fafafa;
+  --muted: #a1a1aa;
+  --dim: #71717a;
+
+  --accent: #e4e4e7;
+  --accent-bg: rgba(250, 250, 250, 0.16);
+  --accent-fg: #ffffff;
+  --accent-text: #09090b;
+
+  --buy: #4ade80;
+  --buy-bg: rgba(74, 222, 128, 0.14);
+  --buy-border: rgba(74, 222, 128, 0.42);
+  --buy-fg: #bbf7d0;
+
+  --sell: #f59e0b;
+  --sell-bg: rgba(245, 158, 11, 0.14);
+  --sell-border: rgba(245, 158, 11, 0.42);
+  --sell-fg: #fde68a;
+
+  --green: #4ade80;
+  --green-bg: rgba(74, 222, 128, 0.12);
+  --green-border: rgba(74, 222, 128, 0.35);
+
+  --red: #f87171;
+  --red-bg: rgba(248, 113, 113, 0.12);
+  --red-border: rgba(248, 113, 113, 0.35);
+
+  --buy-line: #4ade80;
+  --sell-line: #f59e0b;
+  --band-fill: rgba(250, 250, 250, 0.08);
+
+  --icon-frame-bg: rgba(255, 255, 255, 0.1);
+  --icon-frame-border: rgba(255, 255, 255, 0.22);
+}
+
+/* Layout Feel Tokens */
+:root,
+[data-feel="glass"] {
+  --radius-card: 14px;
+  --radius-btn: 8px;
+}
+
+[data-feel="fluid"] {
+  --radius-card: 16px;
+  --radius-btn: 12px;
+}
+
+[data-feel="crisp"] {
+  --radius-card: 2px;
+  --radius-btn: 2px;
+}
+
+[data-feel="glass"] .glass-card {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.22);
+}
+
+[data-feel="fluid"] .glass-card {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 20px -10px rgba(0, 0, 0, 0.14);
+}
+
+[data-feel="crisp"] .glass-card {
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* Item Icon Size Tokens */
+:root,
+[data-icon-size="lg"] {
+  --item-icon-size: 32px;
+}
+
+[data-icon-size="md"] {
+  --item-icon-size: 24px;
+}
+
+[data-icon-size="xl"] {
+  --item-icon-size: 40px;
+}
+
+/* Brighter, high-distinction OSRS item icons */
+.osrs-item-icon {
+  filter: brightness(1.22) contrast(1.12) saturate(1.18)
+    drop-shadow(0 0 2px rgba(255, 255, 255, 0.38))
+    drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+  image-rendering: -webkit-optimize-contrast;
+}
+
+[data-theme="parchment"] .osrs-item-icon,
+[data-theme="nordic"] .osrs-item-icon {
+  filter: brightness(1.06) contrast(1.1) saturate(1.16)
+    drop-shadow(0 1px 2px rgba(0, 0, 0, 0.24));
+}
+
+.osrs-item-icon-frame {
+  background-color: var(--icon-frame-bg);
+  border-color: var(--icon-frame-border);
+}
+
+html,
+body {
+  background-color: var(--bg);
+  background-image: var(--bg-glow);
+  background-attachment: fixed;
+  color: var(--text);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Theme-aware scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--dim);
+}

@@ -1,0 +1,31 @@
+{
+  "name": "osrs-ge-flipper",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "watch": "node scripts/watch-flipping-utilities.mjs",
+    "collect:snapshot": "node --experimental-strip-types scripts/collect-wiki-snapshot.mjs",
+    "test": "node --experimental-strip-types --test src/lib/ge-math.test.ts src/lib/ai-advisor.test.ts src/lib/trade-ingest.test.ts src/lib/bookkeeping-engine.test.ts src/lib/flipping-utilities-parser.test.ts src/lib/match-resolution.test.ts src/lib/mobile-trade.test.ts src/lib/price-snapshot.test.ts src/lib/evidence-bridge.test.ts src/lib/suggestion-learning.test.ts src/lib/number-input.test.ts src/lib/item-signals.test.ts src/lib/arbitrage.test.ts src/lib/market-indexes.test.ts src/lib/price-alerts.test.ts"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "@supabase/supabase-js": "^2.119.2",
+    "lightweight-charts": "4.2.3",
+    "lucide-react": "^0.511.0",
+    "next": "^15.3.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.8.0"
+  }
+}
