@@ -2,16 +2,20 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bot,
   Check,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   Layers,
+  Lock,
   Maximize2,
   Palette,
   Plug,
   RefreshCw,
   RotateCcw,
+  Save,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -59,7 +63,17 @@ const ICON_SIZE_OPTIONS: ReadonlyArray<{ id: IconSize; label: string; px: string
   { id: 'xl', label: 'Large', px: '40px' },
 ];
 
-export function SettingsPanel() {
+export interface SettingsPanelProps {
+  authenticated?: boolean;
+  authRequired?: boolean;
+}
+
+const MAX_GEM_PROMPT_CHARS = 6000;
+
+export function SettingsPanel({
+  authenticated = true,
+  authRequired = false,
+}: SettingsPanelProps) {
   const [prefs, setPrefs] = useState<UiPreferences>(DEFAULT_UI_PREFERENCES);
   const [bridgePortInput, setBridgePortInput] = useState<string>(
     String(DEFAULT_RUNELITE_BRIDGE_PORT)
@@ -67,10 +81,28 @@ export function SettingsPanel() {
   const [bridgeToken, setBridgeToken] = useState<string>('');
   const [showToken, setShowToken] = useState<boolean>(false);
   const [currentOrigin, setCurrentOrigin] = useState<string>('');
-  const [copiedOrigin, setCopiedOrigin] = useState<boolean>(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testingBridge, setTestingBridge] = useState<boolean>(false);
   const [bridgeHealth, setBridgeHealth] = useState<RuneLiteBridgeHealth | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fuStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const gemStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Flipping Utilities Auto-Sync settings (persisted in Supabase via /api/settings/sync)
+  const [fuAutoSync, setFuAutoSync] = useState<boolean>(true);
+  const [fuAccountsInput, setFuAccountsInput] = useState<string>('r umbl');
+  const [fuLoading, setFuLoading] = useState<boolean>(true);
+  const [fuSaving, setFuSaving] = useState<boolean>(false);
+  const [fuStatusMsg, setFuStatusMsg] = useState<string | null>(null);
+  const [fuError, setFuError] = useState<string | null>(null);
+
+  // Flipbot Custom Gem Persona (persisted via /api/settings/sync)
+  const [flipbotSystemPrompt, setFlipbotSystemPrompt] = useState<string>('');
+  const [gemSaving, setGemSaving] = useState<boolean>(false);
+  const [gemStatusMsg, setGemStatusMsg] = useState<string | null>(null);
+  const [gemError, setGemError] = useState<string | null>(null);
+
+  const isLocked = authRequired && !authenticated;
 
   useEffect(() => {
     const loaded = loadUiPreferences();
@@ -83,8 +115,112 @@ export function SettingsPanel() {
     }
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (fuStatusTimerRef.current) clearTimeout(fuStatusTimerRef.current);
+      if (gemStatusTimerRef.current) clearTimeout(gemStatusTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (isLocked) {
+      setFuLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setFuLoading(true);
+    fetch('/api/settings/sync', { cache: 'no-store', signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (controller.signal.aborted || !data) return;
+        if (data.settings) {
+          setFuAutoSync(Boolean(data.settings.autoSyncEnabled));
+          if (Array.isArray(data.settings.allowedAccounts)) {
+            setFuAccountsInput(data.settings.allowedAccounts.join(', '));
+          }
+          if (typeof data.settings.flipbotSystemPrompt === 'string') {
+            setFlipbotSystemPrompt(data.settings.flipbotSystemPrompt);
+          }
+        }
+        if (typeof data.flipbotSystemPrompt === 'string') {
+          setFlipbotSystemPrompt(data.flipbotSystemPrompt);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setFuLoading(false);
+      });
+    return () => controller.abort();
+  }, [isLocked]);
+
+  const persistFuSync = async (nextEnabled: boolean, nextAccountsText: string) => {
+    if (isLocked) return;
+    setFuSaving(true);
+    setFuError(null);
+    setFuStatusMsg(null);
+    try {
+      const accounts = nextAccountsText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch('/api/settings/sync', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          autoSyncEnabled: nextEnabled,
+          allowedAccounts: accounts,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFuError(data?.message || data?.error || `HTTP ${res.status}`);
+        return;
+      }
+      if (data?.settings) {
+        setFuAutoSync(Boolean(data.settings.autoSyncEnabled));
+        setFuAccountsInput((data.settings.allowedAccounts ?? []).join(', '));
+      }
+      setFuStatusMsg('Saved');
+      if (fuStatusTimerRef.current) clearTimeout(fuStatusTimerRef.current);
+      fuStatusTimerRef.current = setTimeout(() => setFuStatusMsg(null), 2000);
+    } catch (err) {
+      setFuError(err instanceof Error ? err.message : 'Failed to save sync settings');
+    } finally {
+      setFuSaving(false);
+    }
+  };
+
+  const persistGemPersona = async () => {
+    if (isLocked) return;
+    setGemSaving(true);
+    setGemError(null);
+    setGemStatusMsg(null);
+    try {
+      const trimmed = flipbotSystemPrompt.slice(0, MAX_GEM_PROMPT_CHARS);
+      const res = await fetch('/api/settings/sync', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          flipbotSystemPrompt: trimmed,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setGemError(data?.message || data?.error || `HTTP ${res.status}`);
+        return;
+      }
+      if (typeof data?.settings?.flipbotSystemPrompt === 'string') {
+        setFlipbotSystemPrompt(data.settings.flipbotSystemPrompt);
+      } else if (typeof data?.flipbotSystemPrompt === 'string') {
+        setFlipbotSystemPrompt(data.flipbotSystemPrompt);
+      }
+      setGemStatusMsg('Persona saved');
+      if (gemStatusTimerRef.current) clearTimeout(gemStatusTimerRef.current);
+      gemStatusTimerRef.current = setTimeout(() => setGemStatusMsg(null), 2200);
+    } catch (err) {
+      setGemError(err instanceof Error ? err.message : 'Failed to save Flipbot persona');
+    } finally {
+      setGemSaving(false);
+    }
+  };
 
   const parsedPort = Number(bridgePortInput.trim());
   const isPortValid = Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535;
@@ -116,17 +252,21 @@ export function SettingsPanel() {
     setTestingBridge(false);
   };
 
-  const handleCopyOrigin = async () => {
-    if (!currentOrigin) return;
+  const handleCopyText = async (key: string, text: string) => {
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(currentOrigin);
-      setCopiedOrigin(true);
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopiedOrigin(false), 1500);
+      copyTimerRef.current = setTimeout(() => setCopiedKey(null), 1500);
     } catch {
       // ignore clipboard errors
     }
   };
+
+  const resolvedOrigin = currentOrigin || 'http://localhost:3000';
+  const botPageUrl = `${resolvedOrigin}/bot`;
+  const briefApiUrl = `${resolvedOrigin}/api/public/brief`;
 
   const updatePrefs = (patch: Partial<UiPreferences>) => {
     setPrefs((prev) => {
@@ -441,11 +581,11 @@ export function SettingsPanel() {
               </code>
               <button
                 type="button"
-                onClick={() => void handleCopyOrigin()}
+                onClick={() => void handleCopyText('origin', currentOrigin)}
                 disabled={!currentOrigin}
                 className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-50"
               >
-                {copiedOrigin ? (
+                {copiedKey === 'origin' ? (
                   <>
                     <Check className="h-3 w-3 text-[var(--green)]" />
                     <span className="text-[var(--green)]">Copied</span>
@@ -476,6 +616,261 @@ export function SettingsPanel() {
             {bridgeHealth.error}
           </div>
         )}
+      </section>
+
+      {/* Flipping Utilities Auto-Sync */}
+      <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <RefreshCw className="h-4 w-4 text-[var(--accent)]" />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--text)]">
+                Flipping Utilities Auto-Sync
+              </h2>
+              <p className="text-xs text-[var(--muted)]">
+                Control automatic trade ingestion from your local Flipping Utilities watcher into
+                Supabase.
+              </p>
+            </div>
+          </div>
+
+          {!isLocked && (
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-[11px] font-semibold text-[var(--muted)]">
+                {fuAutoSync ? 'ON' : 'OFF'}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={fuAutoSync}
+                aria-label="Toggle Flipping Utilities Auto-Sync"
+                disabled={fuLoading || fuSaving}
+                onClick={() => void persistFuSync(!fuAutoSync, fuAccountsInput)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
+                  fuAutoSync
+                    ? 'border-[var(--green)] bg-[var(--green)]'
+                    : 'border-[var(--border)] bg-[var(--canvas)]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-[var(--bg)] shadow transition ${
+                    fuAutoSync ? 'translate-x-5' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {isLocked ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3.5 py-3 text-xs">
+            <div className="flex items-center gap-2 text-[var(--muted)]">
+              <Lock className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span>Sign in with your passcode to edit server-side Flipping Utilities sync settings.</span>
+            </div>
+            <a
+              href="/login?next=/"
+              className="rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] font-bold text-[var(--accent-text)] transition hover:opacity-90"
+            >
+              Sign In
+            </a>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <label
+                  htmlFor="fu-synced-accounts"
+                  className="mb-1 block font-mono text-[11px] font-medium text-[var(--muted)] uppercase"
+                >
+                  Synced Account(s) (comma-separated RSNs)
+                </label>
+                <input
+                  id="fu-synced-accounts"
+                  type="text"
+                  value={fuAccountsInput}
+                  disabled={fuLoading || fuSaving}
+                  onChange={(e) => setFuAccountsInput(e.target.value)}
+                  placeholder="r umbl"
+                  className="w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 font-mono text-xs text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={fuLoading || fuSaving}
+                onClick={() => void persistFuSync(fuAutoSync, fuAccountsInput)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 font-mono text-xs font-bold text-[var(--accent-text)] transition hover:opacity-90 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{fuSaving ? 'Saving...' : 'Save'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <p className="text-[var(--muted)]">
+                Only matching RSN files sync automatically; other accounts like{' '}
+                <code className="font-mono text-[var(--text)]">lil rumb</code> are skipped.
+              </p>
+              {fuStatusMsg && (
+                <span className="inline-flex items-center gap-1 font-mono font-semibold text-[var(--green)]">
+                  <Check className="h-3.5 w-3.5" />
+                  {fuStatusMsg}
+                </span>
+              )}
+            </div>
+
+            {fuError && (
+              <div className="rounded-[var(--radius-btn)] border border-[var(--red-border)] bg-[var(--red-bg)] px-3 py-2 text-xs text-[var(--red)]">
+                {fuError}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Flipbot Custom Gem Persona & Public Gem Feed */}
+      <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <Bot className="h-4 w-4 text-[var(--accent)]" />
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text)]">
+              Flipbot Custom Gem Persona &amp; Public Gem Feed
+            </h2>
+            <p className="text-xs text-[var(--muted)]">
+              Paste your custom Gemini Gem system instructions for in-app Flipbot Chat, or point
+              your external Gemini GUI Gem to the live read-only market feed URLs below.
+            </p>
+          </div>
+        </div>
+
+        {/* Custom Gem Persona Textarea */}
+        {isLocked ? (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3.5 py-3 text-xs">
+            <div className="flex items-center gap-2 text-[var(--muted)]">
+              <Lock className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span>Sign in to save custom Flipbot Gem persona instructions.</span>
+            </div>
+            <a
+              href="/login?next=/"
+              className="rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] font-bold text-[var(--accent-text)] transition hover:opacity-90"
+            >
+              Sign In
+            </a>
+          </div>
+        ) : (
+          <div className="mb-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="flipbot-gem-persona"
+                className="font-mono text-[11px] font-medium text-[var(--muted)] uppercase"
+              >
+                Flipbot Custom Gem Instructions (Optional)
+              </label>
+              <span className="font-mono text-[10px] text-[var(--dim)] tabular-nums">
+                {flipbotSystemPrompt.length} / {MAX_GEM_PROMPT_CHARS}
+              </span>
+            </div>
+            <textarea
+              id="flipbot-gem-persona"
+              rows={5}
+              maxLength={MAX_GEM_PROMPT_CHARS}
+              value={flipbotSystemPrompt}
+              disabled={fuLoading || gemSaving}
+              onChange={(e) => setFlipbotSystemPrompt(e.target.value)}
+              placeholder="Paste your Gemini Gem's personality, flipping rules, risk tolerances, or preferred item categories here. Ground-truth 2% GE tax math is always preserved."
+              className="w-full resize-y rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-xs leading-relaxed text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[11px]">
+                {gemStatusMsg && (
+                  <span className="inline-flex items-center gap-1 font-mono font-semibold text-[var(--green)]">
+                    <Check className="h-3.5 w-3.5" />
+                    {gemStatusMsg}
+                  </span>
+                )}
+                {gemError && <span className="text-[var(--red)]">{gemError}</span>}
+              </div>
+              <button
+                type="button"
+                disabled={fuLoading || gemSaving}
+                onClick={() => void persistGemPersona()}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-3.5 py-1.5 font-mono text-xs font-bold text-[var(--accent-text)] transition hover:opacity-90 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{gemSaving ? 'Saving...' : 'Save Persona'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Public Gemini Gem Feed URLs */}
+        <div className="space-y-2 rounded-[var(--radius-btn)] border border-[var(--border-subtle)] bg-[var(--canvas)] p-3.5">
+          <div className="font-mono text-[10px] font-bold tracking-wider text-[var(--accent)] uppercase">
+            Public Gemini Gem Feed URLs (Read-Only · Zero Personal Data)
+          </div>
+          <p className="text-[11px] text-[var(--muted)]">
+            Give either URL to your trained Gemini GUI Gem so it reads live post-tax OSRS Wiki
+            prices, screeners, and arbitrage opportunities directly.
+          </p>
+
+          <div className="space-y-2 pt-1">
+            {[
+              {
+                key: 'bot-url',
+                label: 'HTML / Bot Page',
+                url: botPageUrl,
+              },
+              {
+                key: 'brief-url',
+                label: 'Markdown / JSON API',
+                url: briefApiUrl,
+              },
+            ].map((entry) => (
+              <div
+                key={entry.key}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-semibold text-[var(--dim)] uppercase">
+                    {entry.label}
+                  </div>
+                  <code className="block truncate font-mono text-xs text-[var(--text)]">
+                    {entry.url}
+                  </code>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(entry.key, entry.url)}
+                    className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 font-mono text-[10px] font-semibold text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  >
+                    {copiedKey === entry.key ? (
+                      <>
+                        <Check className="h-3 w-3 text-[var(--green)]" />
+                        <span className="text-[var(--green)]">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={entry.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={`Open ${entry.url} in new tab`}
+                    className="inline-flex items-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-1 text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
     </div>
   );

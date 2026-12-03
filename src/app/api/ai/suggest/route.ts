@@ -1,4 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   AI_SUGGESTION_JSON_SCHEMA,
@@ -10,6 +9,11 @@ import {
   type RawGeminiSuggestPayload,
 } from '@/lib/ai-advisor';
 import {
+  callGeminiFast,
+  getDefaultGeminiModel,
+  stripMarkdownJsonFences,
+} from '@/lib/ai-chat';
+import {
   checkApiRateLimit,
   enforceSensitiveRouteAuth,
   getClientIp,
@@ -20,6 +24,8 @@ import type {
   FlipTimeframe,
   MembersFilter,
   RiskProfile,
+  TimeseriesPoint,
+  TimeseriesTimestep,
 } from '@/lib/types';
 import { fetchMarketSnapshot } from '@/lib/wiki-api';
 
@@ -28,7 +34,13 @@ export const maxDuration = 60;
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_SUGGEST_CACHE_ENTRIES = 64;
-const GEMINI_TIMEOUT_MS = 25_000;
+const GEMINI_TIMEOUT_MS = 45_000;
+const FAST_TIMESERIES_TIMEOUT_MS = 3_500;
+const MAX_ENRICH_ITEMS = 10;
+const MAX_PROMPT_CANDIDATES = 18;
+
+const WIKI_API_BASE = 'https://prices.runescape.wiki/api/v1/osrs';
+const WIKI_USER_AGENT = 'osrs-ge-flipper-personal/0.1 (ai advisor enrichment)';
 
 const IP_REQUEST_LIMIT = 15;
 const IP_REQUEST_WINDOW_MS = 15 * 60 * 1000;
@@ -59,30 +71,31 @@ function pruneSuggestCache(now: number): void {
   }
 }
 
-function getDefaultModel(): string {
-  const configured = process.env.GEMINI_MODEL?.trim();
-  if (configured) return configured;
-  return 'gemini-3.8-flash';
-}
-
 function bucketCashStackForCache(cashStack: number): number {
   if (cashStack < 100_000) return Math.floor(cashStack / 10_000) * 10_000;
   if (cashStack < 10_000_000) return Math.floor(cashStack / 100_000) * 100_000;
   return Math.floor(cashStack / 1_000_000) * 1_000_000;
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
+/**
+ * Tight 3.5s per-fetch Wiki timeseries helper so candidate enrichment never eats
+ * into the Gemini serverless budget.
+ */
+async function fetchItemTimeseriesFast(
+  itemId: number,
+  timestep: TimeseriesTimestep
+): Promise<TimeseriesPoint[]> {
+  const res = await fetch(`${WIKI_API_BASE}/timeseries?timestep=${timestep}&id=${itemId}`, {
+    headers: {
+      'User-Agent': WIKI_USER_AGENT,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(FAST_TIMESERIES_TIMEOUT_MS),
+    next: { revalidate: timestep === '5m' ? 60 : 300 },
+  });
+  if (!res.ok) return [];
+  const json = (await res.json()) as { data?: TimeseriesPoint[] };
+  return Array.isArray(json.data) ? json.data : [];
 }
 
 export async function POST(req: NextRequest) {
@@ -164,9 +177,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid members filter' }, { status: 400 });
   }
 
-  const model = getDefaultModel();
+  const configuredModel = getDefaultGeminiModel();
   const cacheBucket = bucketCashStackForCache(cashStack);
-  const cacheKey = `${model}|${cacheBucket}|${timeframe}|${riskProfile}|${members}`;
+  const cacheKey = `${configuredModel}|${cacheBucket}|${timeframe}|${riskProfile}|${members}`;
   const now = Date.now();
 
   if (!forceRefresh) {
@@ -233,7 +246,7 @@ export async function POST(req: NextRequest) {
       timeframe,
       riskProfile,
       members,
-    });
+    }).slice(0, MAX_PROMPT_CANDIDATES);
 
     if (candidates.length === 0) {
       return NextResponse.json(
@@ -245,52 +258,50 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Enrich top candidates with multi-timeframe Wiki 1h/6h timeseries, Supabase personal
-    // flip win-rate history, and historical price snapshots before querying Gemini.
-    const enriched = await enrichMarketCandidates(candidates, {
-      cashStack,
-      refresh: forceRefresh,
-      maxWikiEnrichItems: 18,
-    });
+    // Fast candidate enrichment: cap to top 10 items with 3.5s per-fetch timeout
+    const enriched = await enrichMarketCandidates(
+      candidates,
+      {
+        cashStack,
+        refresh: forceRefresh,
+        maxWikiEnrichItems: MAX_ENRICH_ITEMS,
+      },
+      {
+        fetchItemTimeseries: fetchItemTimeseriesFast,
+      }
+    );
 
     const enrichedById = new Map(enriched.suggestions.map((s) => [s.item.id, s]));
     const candidateMap = new Map(candidates.map((c) => [c.id, c]));
-    const client = new GoogleGenAI({ apiKey });
 
-    const interaction = await withTimeout(
-      client.interactions.create({
-        model,
-        system_instruction: AI_SYSTEM_INSTRUCTION,
-        input: buildGeminiFlipPrompt(
-          candidates,
-          {
-            cashStack,
-            timeframe,
-            riskProfile,
-            members,
-          },
-          {
-            byItemId: enrichedById,
-            telemetry: enriched.telemetry,
-            personalSummary: enriched.personalSummary,
-          }
-        ),
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: AI_SUGGESTION_JSON_SCHEMA,
-        },
-      }),
-      GEMINI_TIMEOUT_MS,
-      'Gemini interactions.create'
+    const promptInput = buildGeminiFlipPrompt(
+      candidates,
+      {
+        cashStack,
+        timeframe,
+        riskProfile,
+        members,
+      },
+      {
+        byItemId: enrichedById,
+        telemetry: enriched.telemetry,
+        personalSummary: enriched.personalSummary,
+      }
     );
 
-    if (!interaction.output_text) {
-      throw new Error('Gemini returned an empty response');
-    }
+    const geminiRes = await callGeminiFast({
+      apiKey,
+      model: configuredModel,
+      systemInstruction: AI_SYSTEM_INSTRUCTION,
+      input: promptInput,
+      responseJsonSchema: AI_SUGGESTION_JSON_SCHEMA,
+      maxOutputTokens: 2048,
+      timeoutMs: GEMINI_TIMEOUT_MS,
+    });
 
-    const parsed = JSON.parse(interaction.output_text) as RawGeminiSuggestPayload;
+    const parsed = JSON.parse(
+      stripMarkdownJsonFences(geminiRes.text)
+    ) as RawGeminiSuggestPayload;
     const verified = verifyAiSuggestions(
       Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
       candidateMap,
@@ -303,7 +314,7 @@ export async function POST(req: NextRequest) {
 
     const payload: AiSuggestResponseWithTelemetry = {
       generatedAt: new Date().toISOString(),
-      model,
+      model: geminiRes.modelUsed,
       cached: false,
       marketPulse:
         typeof parsed.marketPulse === 'string' && parsed.marketPulse.trim()
@@ -325,7 +336,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : 'Gemini request failed';
     console.error('POST /api/ai/suggest failed:', rawMsg);
-    const timedOut = rawMsg.includes('timed out');
+    const timedOut = rawMsg.includes('timed out') || rawMsg.includes('TimeoutError');
     return NextResponse.json(
       {
         error: timedOut ? 'AI_SUGGEST_TIMEOUT' : 'AI_SUGGEST_FAILED',

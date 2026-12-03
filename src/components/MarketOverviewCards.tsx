@@ -1,7 +1,8 @@
 'use client';
 
 import { ArrowDownRight, ArrowUpRight, Sparkles } from 'lucide-react';
-import { formatPercent, formatSignedGp, getWikiIconUrl } from '@/lib/ge-math';
+import { OsrsItemIcon } from '@/components/OsrsItemIcon';
+import { formatPercent, formatSignedGp } from '@/lib/ge-math';
 import type { MarketItem } from '@/lib/types';
 
 interface MarketOverviewCardsProps {
@@ -12,26 +13,7 @@ interface MarketOverviewCardsProps {
 }
 
 function SmallItemIcon({ item }: { item: MarketItem }) {
-  return (
-    <span
-      className="flex shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)]"
-      style={{
-        width: 'calc(var(--item-icon-size) + 6px)',
-        height: 'calc(var(--item-icon-size) + 6px)',
-      }}
-    >
-      <img
-        src={getWikiIconUrl(item.icon)}
-        alt={item.name}
-        loading="lazy"
-        style={{ width: 'var(--item-icon-size)', height: 'var(--item-icon-size)' }}
-        className="object-contain"
-        onError={(e) => {
-          (e.currentTarget as HTMLImageElement).style.display = 'none';
-        }}
-      />
-    </span>
-  );
+  return <OsrsItemIcon icon={item.icon} name={item.name} size="var" framed />;
 }
 
 export function MarketOverviewCards({

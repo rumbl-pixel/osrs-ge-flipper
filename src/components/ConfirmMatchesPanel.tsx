@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Ban, Check, Link2 } from 'lucide-react';
 import { FormattedNumberInput } from '@/components/FormattedNumberInput';
-import { formatCompactNumber, formatGp, formatSignedGp } from '@/lib/ge-math';
+import { formatCompactNumber, formatGp, formatSignedGp, getWikiIconUrl } from '@/lib/ge-math';
+import { resolveItemIconFile } from '@/lib/portfolio-analytics';
 
 export interface LedgerMatchItem {
   id: string;
@@ -40,12 +41,42 @@ export interface LedgerOpenBuyItem {
 interface ConfirmMatchesPanelProps {
   needsReview: LedgerMatchItem[];
   openBuys: LedgerOpenBuyItem[];
+  iconLookup?: ReadonlyMap<number, string>;
   onResolved: () => void;
+}
+
+function ReviewItemIcon({ iconFile, itemName }: { iconFile: string; itemName: string }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [iconFile]);
+
+  return (
+    <span className="osrs-item-icon-frame flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] border">
+      {!failed ? (
+        <img
+          src={getWikiIconUrl(iconFile)}
+          alt={itemName}
+          width={22}
+          height={22}
+          loading="lazy"
+          className="osrs-item-icon h-5 w-5 object-contain"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className="font-mono text-[9px] font-bold text-[var(--gold)] uppercase">
+          {itemName.slice(0, 2)}
+        </span>
+      )}
+    </span>
+  );
 }
 
 export function ConfirmMatchesPanel({
   needsReview,
   openBuys,
+  iconLookup,
   onResolved,
 }: ConfirmMatchesPanelProps) {
   const [manualPrices, setManualPrices] = useState<Record<string, string>>({});
@@ -133,6 +164,7 @@ export function ConfirmMatchesPanel({
             : null;
           const sellUnitPrice =
             match.quantity > 0 ? Math.round(match.sellGrossTotal / match.quantity) : 0;
+          const iconFile = resolveItemIconFile(match.itemId, match.itemName, iconLookup);
           const isBusy = busyId === match.id;
 
           return (
@@ -141,21 +173,24 @@ export function ConfirmMatchesPanel({
               className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-3"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-[var(--text)]">{match.itemName}</span>
-                    <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
-                      {match.accountName}
-                    </span>
-                    <span className="rounded-[var(--radius-btn)] border border-[var(--red-border)] bg-[var(--red-bg)] px-1.5 py-0.5 text-[10px] text-[var(--red)]">
-                      {match.reviewReason ?? 'unmatched_sell'}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-[11px] text-[var(--muted)] tabular-nums">
-                    Sold {formatCompactNumber(match.quantity)} @ {formatGp(sellUnitPrice)} gp ·
-                    Net: <span className="text-[var(--accent)]">{formatGp(match.sellNetTotal)}</span>{' '}
-                    (Tax {formatGp(match.taxTotal)}) ·{' '}
-                    {new Date(match.closedAt).toLocaleString()}
+                <div className="flex items-start gap-2.5">
+                  <ReviewItemIcon iconFile={iconFile} itemName={match.itemName} />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-[var(--text)]">{match.itemName}</span>
+                      <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+                        {match.accountName}
+                      </span>
+                      <span className="rounded-[var(--radius-btn)] border border-[var(--red-border)] bg-[var(--red-bg)] px-1.5 py-0.5 text-[10px] text-[var(--red)]">
+                        {match.reviewReason ?? 'unmatched_sell'}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-[var(--muted)] tabular-nums">
+                      Sold {formatCompactNumber(match.quantity)} @ {formatGp(sellUnitPrice)} gp ·
+                      Net: <span className="text-[var(--accent)]">{formatGp(match.sellNetTotal)}</span>{' '}
+                      (Tax {formatGp(match.taxTotal)}) ·{' '}
+                      {new Date(match.closedAt).toLocaleString()}
+                    </div>
                   </div>
                 </div>
 

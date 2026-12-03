@@ -15,7 +15,9 @@ export interface MarketIndexDefinition {
 }
 
 export interface MarketIndexTopMover {
+  id: number;
   name: string;
+  icon: string;
   change24hPct: number;
 }
 
@@ -148,7 +150,9 @@ export function computeMarketIndexes(items: readonly MarketItem[]): MarketIndexS
           Math.abs(item.change24hPct) > Math.abs(topMover.change24hPct)
         ) {
           topMover = {
+            id: item.id,
             name: item.name,
+            icon: item.icon,
             change24hPct: item.change24hPct,
           };
         }

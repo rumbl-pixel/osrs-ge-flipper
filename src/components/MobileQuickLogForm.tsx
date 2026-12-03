@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Plus, Search, Smartphone } from 'lucide-react';
 import { FormattedNumberInput } from '@/components/FormattedNumberInput';
+import { OsrsItemIcon } from '@/components/OsrsItemIcon';
 import { calculateGeTax } from '@/config/ge-tax-rules';
-import { formatGp, getWikiIconUrl } from '@/lib/ge-math';
+import { formatGp } from '@/lib/ge-math';
 import type { MarketItem } from '@/lib/types';
 
 const LAST_ACCOUNT_KEY = 'osrs_ge_last_account_v1';
@@ -311,15 +312,7 @@ export function MobileQuickLogForm({
                     className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--subtle)]"
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <img
-                        src={getWikiIconUrl(it.icon)}
-                        alt={it.name}
-                        style={{ width: 'var(--item-icon-size)', height: 'var(--item-icon-size)' }}
-                        className="shrink-0 object-contain"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = 'none';
-                        }}
-                      />
+                      <OsrsItemIcon icon={it.icon} name={it.name} size="var" />
                       <span className="truncate font-medium text-[var(--text)]">{it.name}</span>
                     </div>
                     <span className="shrink-0 font-mono text-[11px] text-[var(--muted)]">
@@ -375,16 +368,26 @@ export function MobileQuickLogForm({
 
           <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--muted)]">
             Item Name
-            <input
-              type="text"
-              value={itemNameInput}
-              onChange={(e) => {
-                setItemNameInput(e.target.value);
-                setClientRequestId(generateRequestId());
-              }}
-              placeholder="Abyssal whip"
-              className="mt-1 w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2.5 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
-            />
+            <div className="mt-1 flex items-center gap-2">
+              {(selectedMarketItem || itemNameInput.trim()) && (
+                <OsrsItemIcon
+                  icon={selectedMarketItem?.icon}
+                  name={selectedMarketItem?.name ?? itemNameInput}
+                  size={20}
+                  framed
+                />
+              )}
+              <input
+                type="text"
+                value={itemNameInput}
+                onChange={(e) => {
+                  setItemNameInput(e.target.value);
+                  setClientRequestId(generateRequestId());
+                }}
+                placeholder="Abyssal whip"
+                className="min-w-0 flex-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2.5 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+              />
+            </div>
           </label>
 
           <label className="block font-mono text-[11px] uppercase tracking-wider text-[var(--muted)]">

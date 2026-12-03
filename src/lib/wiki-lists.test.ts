@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { MarketItem } from './types.ts';
 import {
+  DEFAULT_PINNED_SCREENERS,
   WIKI_LIST_DEFS,
   buildNextSuggestions,
   calcAlchProfit,
@@ -36,26 +37,45 @@ function makeItem(overrides: Partial<MarketItem> = {}): MarketItem {
   };
 }
 
-test('WIKI_LIST_DEFS exposes all 14 curated lists in order with concise labels', () => {
+test('WIKI_LIST_DEFS exposes all 24 curated screeners in order with concise labels', () => {
+  assert.equal(WIKI_LIST_DEFS.length, 24);
   assert.deepEqual(
     WIKI_LIST_DEFS.map((d) => [d.id, d.label]),
     [
+      ['all', 'Flip'],
+      ['starter_flips', 'Starter Flips'],
+      ['high_margin', 'High Margin'],
+      ['price_dip', 'Price Dip'],
+      ['dumps_24h', 'Dumps'],
+      ['bulk_margin', 'Bulk Margin'],
+      ['high_volume', 'High Volume'],
+      ['at_24h_lows', 'ATL / Lows'],
+      ['spikes', 'Spikes'],
+      ['stable_flips', 'Stable Flips'],
+      ['f2p', 'F2P'],
+      ['volume_spike', 'Volume Spike'],
+      ['oversold_dip', 'Oversold Dip'],
+      ['momentum_recovery', 'Momentum Recovery'],
+      ['low_volatility', 'Low Volatility'],
+      ['volatile', 'Volatile'],
       ['top_picks', 'Top Picks'],
-      ['high_volume', 'High Vol'],
       ['low_vol_margins', 'Low Vol Wide'],
       ['fresh_movers', 'Fresh Movers'],
-      ['at_24h_lows', 'At 24h Lows'],
       ['at_24h_highs', 'At 24h Highs'],
-      ['high_margin', 'High Margin'],
       ['overnight', 'Overnight'],
-      ['dumps_24h', '24h Dumps'],
       ['high_alch', 'Alch Profit'],
-      ['f2p', 'F2P'],
       ['tax_free', 'Tax-Free'],
-      ['all', 'All Wiki'],
       ['watchlist', 'Watchlist'],
     ]
   );
+  assert.deepEqual(
+    [...DEFAULT_PINNED_SCREENERS],
+    ['all', 'starter_flips', 'high_margin', 'price_dip', 'dumps_24h', 'bulk_margin', 'high_volume']
+  );
+  assert.equal(WIKI_LIST_DEFS[0].locked, true);
+  for (const def of WIKI_LIST_DEFS) {
+    assert.ok(def.description.trim().length > 0, `Missing description for ${def.id}`);
+  }
 });
 
 test('calcAlchProfit computes highAlch - buyPrice - natureRunePrice and handles null highAlch', () => {
@@ -244,6 +264,204 @@ test('matchesWikiList evaluates low_vol_margins, fresh_movers, at_24h_lows, and 
     matchesWikiList(
       makeItem({ netMargin: 100, volume24h: 600, avgHigh24h: 10_000, sellPrice: 10_050 }),
       'at_24h_highs',
+      emptyWatch
+    ),
+    false
+  );
+});
+
+test('matchesWikiList evaluates all 10 new preset screeners accurately', () => {
+  const emptyWatch = new Set<number>();
+
+  // starter_flips: 50k..500k buyPrice, netMargin > 0, ROI 2..8%, vol24h >= 500
+  assert.equal(
+    matchesWikiList(
+      makeItem({ buyPrice: 120_000, sellPrice: 128_000, netMargin: 5_440, roiPct: 4.53, volume24h: 800 }),
+      'starter_flips',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ buyPrice: 600_000, netMargin: 20_000, roiPct: 3.3, volume24h: 800 }),
+      'starter_flips',
+      emptyWatch
+    ),
+    false
+  );
+
+  // price_dip: buyPrice <= avg24hMid * 0.98
+  assert.equal(
+    matchesWikiList(
+      makeItem({ buyPrice: 9_700, sellPrice: 10_100, netMargin: 198, volume24h: 200, avgLow24h: 9_900, avgHigh24h: 10_100 }),
+      'price_dip',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ buyPrice: 9_950, sellPrice: 10_100, netMargin: 10, volume24h: 200, avgLow24h: 9_900, avgHigh24h: 10_100 }),
+      'price_dip',
+      emptyWatch
+    ),
+    false
+  );
+
+  // bulk_margin: netMargin > 0, volume1h >= 500, buyLimit >= 500, potential4hProfit >= 50_000
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume1h: 600, buyLimit: 1_000, potential4hProfit: 100_000 }),
+      'bulk_margin',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume1h: 600, buyLimit: 400, potential4hProfit: 40_000 }),
+      'bulk_margin',
+      emptyWatch
+    ),
+    false
+  );
+
+  // spikes: change24hPct >= 5, volume24h >= 50, buyPrice >= 500
+  assert.equal(
+    matchesWikiList(
+      makeItem({ change24hPct: 6.2, volume24h: 100, buyPrice: 1_000 }),
+      'spikes',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ change24hPct: 4.9, volume24h: 100, buyPrice: 1_000 }),
+      'spikes',
+      emptyWatch
+    ),
+    false
+  );
+
+  // stable_flips: netMargin > 0, vol1h >= 50, vol24h >= 1000, |change24hPct| <= 2.5, roi 0.5..6
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 200, volume1h: 120, volume24h: 3_000, change24hPct: 1.2, roiPct: 2.5 }),
+      'stable_flips',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 200, volume1h: 120, volume24h: 3_000, change24hPct: 4.0, roiPct: 2.5 }),
+      'stable_flips',
+      emptyWatch
+    ),
+    false
+  );
+
+  // volume_spike: netMargin > 0, vol1h >= 50, expectedHourlyVol >= 10, vol1h >= 2 * (vol24h / 24)
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume1h: 120, volume24h: 960 }), // expected 40/h -> 3x
+      'volume_spike',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume1h: 60, volume24h: 960 }), // expected 40/h -> 1.5x
+      'volume_spike',
+      emptyWatch
+    ),
+    false
+  );
+
+  // oversold_dip: vol24h >= 100, change24hPct <= -5, buyPrice <= avgLow24h * 0.97
+  assert.equal(
+    matchesWikiList(
+      makeItem({ volume24h: 300, change24hPct: -6.5, avgLow24h: 10_000, buyPrice: 9_650 }),
+      'oversold_dip',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ volume24h: 300, change24hPct: -6.5, avgLow24h: 10_000, buyPrice: 9_850 }),
+      'oversold_dip',
+      emptyWatch
+    ),
+    false
+  );
+
+  // momentum_recovery: netMargin > 0, vol1h >= 20, change24hPct <= -2, sellPrice >= avgLow24h * 1.01
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 150, volume1h: 30, change24hPct: -3.0, avgLow24h: 10_000, sellPrice: 10_200 }),
+      'momentum_recovery',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 150, volume1h: 30, change24hPct: -1.0, avgLow24h: 10_000, sellPrice: 10_200 }),
+      'momentum_recovery',
+      emptyWatch
+    ),
+    false
+  );
+
+  // low_volatility: netMargin > 0, score >= 60, vol24h >= 2000, |change24hPct| <= 1.5, spreadPct <= 5
+  assert.equal(
+    matchesWikiList(
+      makeItem({
+        netMargin: 150,
+        score: 75,
+        volume24h: 5_000,
+        change24hPct: -0.8,
+        buyPrice: 10_000,
+        sellPrice: 10_400,
+      }),
+      'low_volatility',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({
+        netMargin: 150,
+        score: 75,
+        volume24h: 5_000,
+        change24hPct: -0.8,
+        buyPrice: 10_000,
+        sellPrice: 11_200, // 12% spread > 5%
+      }),
+      'low_volatility',
+      emptyWatch
+    ),
+    false
+  );
+
+  // volatile: netMargin > 0, 20 <= vol24h < 50_000, (|change24hPct| >= 6 || spreadPct >= 8)
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 500, volume24h: 500, change24hPct: 7.5, buyPrice: 10_000, sellPrice: 10_500 }),
+      'volatile',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 500, volume24h: 60_000, change24hPct: 7.5 }),
+      'volatile',
       emptyWatch
     ),
     false

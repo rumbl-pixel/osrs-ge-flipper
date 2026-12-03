@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   createSessionToken,
   enforceSensitiveRouteAuth,
+  isPublicReadOnlyRoute,
+  isSensitiveApiPath,
   sanitizeNextRedirectPath,
   SESSION_COOKIE_NAME,
   SlidingWindowRateLimiter,
@@ -11,6 +13,19 @@ import {
   verifySecretTimingSafe,
   verifySessionToken,
 } from './auth.ts';
+import {
+  buildFlipbotSystemInstruction,
+  buildPublicMarketBrief,
+  extractMentionedMarketItems,
+  formatPublicBriefMarkdown,
+  selectReferencedItems,
+  stripMarkdownJsonFences,
+} from './ai-chat.ts';
+import {
+  MAX_FLIPBOT_SYSTEM_PROMPT_LEN,
+  normalizeFlipbotSystemPrompt,
+} from './sync-settings.ts';
+import type { MarketItem, MarketSnapshotResponse } from './types.ts';
 
 test('createSessionToken and verifySessionToken enforce HMAC signature and expiry', async () => {
   const secret = 'super-secret-signing-key-2026';
@@ -230,4 +245,134 @@ test('enforceSensitiveRouteAuth handles session cookie, bearer import bypass, an
     if (origIngest === undefined) delete process.env.TRADES_INGEST_TOKEN;
     else process.env.TRADES_INGEST_TOKEN = origIngest;
   }
+});
+
+test('public read-only market/brief routes are open on GET while private APIs stay strictly locked', () => {
+  // Public read-only GET routes
+  assert.equal(isPublicReadOnlyRoute('/', 'GET'), true);
+  assert.equal(isPublicReadOnlyRoute('/bot', 'GET'), true);
+  assert.equal(isPublicReadOnlyRoute('/api/market', 'GET'), true);
+  assert.equal(isPublicReadOnlyRoute('/api/market/4151/timeseries', 'GET'), true);
+  assert.equal(isPublicReadOnlyRoute('/api/public/brief', 'GET'), true);
+  assert.equal(isPublicReadOnlyRoute('/api/public/brief', 'HEAD'), true);
+
+  // Non-GET methods on public paths are NOT treated as public read-only
+  assert.equal(isPublicReadOnlyRoute('/', 'POST'), false);
+  assert.equal(isPublicReadOnlyRoute('/api/public/brief', 'POST'), false);
+
+  // Private/sensitive endpoints are NEVER public and ARE marked sensitive
+  const lockedPaths = [
+    '/api/bookkeeping/matches',
+    '/api/bookkeeping/mobile-trade',
+    '/api/import/flipping-utilities',
+    '/api/settings/sync',
+    '/api/ai/status',
+    '/api/ai/suggest',
+    '/api/ai/chat',
+    '/api/suggestions/enriched',
+    '/api/evidence/plan',
+  ];
+
+  for (const path of lockedPaths) {
+    assert.equal(isPublicReadOnlyRoute(path, 'GET'), false, `${path} must not be public`);
+    assert.equal(isSensitiveApiPath(path), true, `${path} must be marked sensitive`);
+  }
+
+  assert.equal(isSensitiveApiPath('/api/market'), false);
+  assert.equal(isSensitiveApiPath('/api/public/brief'), false);
+});
+
+test('normalizeFlipbotSystemPrompt trims and clamps to 6000 chars', () => {
+  assert.equal(normalizeFlipbotSystemPrompt(null), '');
+  assert.equal(normalizeFlipbotSystemPrompt('  Keep replies crisp.\r\nUse bullet points.  '), 'Keep replies crisp.\nUse bullet points.');
+  assert.equal(
+    normalizeFlipbotSystemPrompt('x'.repeat(MAX_FLIPBOT_SYSTEM_PROMPT_LEN + 500)).length,
+    MAX_FLIPBOT_SYSTEM_PROMPT_LEN
+  );
+});
+
+test('public brief builder, markdown formatter, and Flipbot item helpers work cleanly', () => {
+  const sampleItems: MarketItem[] = [
+    {
+      id: 26219,
+      name: "Osmumten's fang",
+      icon: 'fang.png',
+      members: true,
+      buyLimit: 8,
+      highAlch: 100_000,
+      buyPrice: 12_000_000,
+      sellPrice: 12_400_000,
+      highTime: 1_800_000_000,
+      lowTime: 1_800_000_000,
+      tax: 248_000,
+      netMargin: 152_000,
+      roiPct: 1.27,
+      volume1h: 240,
+      volume24h: 4_800,
+      avgHigh24h: 12_600_000,
+      avgLow24h: 12_250_000,
+      change24hGp: -225_000,
+      change24hPct: -1.8,
+      potential4hProfit: 1_216_000,
+      score: 84,
+      tier: 'Prime',
+    },
+    {
+      id: 4151,
+      name: 'Abyssal whip',
+      icon: 'whip.png',
+      members: true,
+      buyLimit: 70,
+      highAlch: 72_000,
+      buyPrice: 1_500_000,
+      sellPrice: 1_560_000,
+      highTime: 1_800_000_000,
+      lowTime: 1_800_000_000,
+      tax: 31_200,
+      netMargin: 28_800,
+      roiPct: 1.92,
+      volume1h: 180,
+      volume24h: 3_600,
+      avgHigh24h: 1_580_000,
+      avgLow24h: 1_520_000,
+      change24hGp: -20_000,
+      change24hPct: -1.3,
+      potential4hProfit: 2_016_000,
+      score: 79,
+      tier: 'Strong',
+    },
+  ];
+
+  const snapshot: MarketSnapshotResponse = {
+    updatedAt: '2026-12-04T00:00:00.000Z',
+    totalItems: sampleItems.length,
+    items: sampleItems,
+    topGainers: [],
+    topLosers: [],
+    topPicks: sampleItems,
+  };
+
+  const brief = buildPublicMarketBrief(snapshot, { cash: 50_000_000, query: 'fang', limit: 10 });
+  assert.equal(brief.searchMatches.length, 1);
+  assert.equal(brief.searchMatches[0].id, 26219);
+  assert.equal(brief.searchMatches[0].icon, 'fang.png');
+  assert.ok(brief.taxRule.includes('2%'));
+
+  const md = formatPublicBriefMarkdown(brief);
+  assert.ok(md.includes('OSRS Grand Exchange Live Market Brief'));
+  assert.ok(md.includes("Osmumten's fang"));
+  assert.ok(md.includes('5,000,000 GP'));
+
+  const mentioned = extractMentionedMarketItems('Is fang worth flipping right now?', sampleItems);
+  assert.equal(mentioned[0]?.id, 26219);
+
+  const sysPrompt = buildFlipbotSystemInstruction('Speak like a concise desk quant.');
+  assert.ok(sysPrompt.includes('2% on sells'));
+  assert.ok(sysPrompt.includes('Speak like a concise desk quant.'));
+
+  const refs = selectReferencedItems("Look at Osmumten's fang right now.", mentioned, sampleItems, []);
+  assert.equal(refs[0]?.id, 26219);
+  assert.equal(refs[0]?.icon, 'fang.png');
+
+  assert.equal(stripMarkdownJsonFences('```json\n{"ok":true}\n```'), '{"ok":true}');
 });

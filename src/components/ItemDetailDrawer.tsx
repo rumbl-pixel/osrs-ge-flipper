@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Star, X } from 'lucide-react';
+import { OsrsItemIcon } from '@/components/OsrsItemIcon';
 import { calculateGeTax } from '@/config/ge-tax-rules';
 import {
   formatCompactNumber,
   formatGp,
   formatPercent,
   formatSignedGp,
-  getWikiIconUrl,
 } from '@/lib/ge-math';
 import { computeItemSignals } from '@/lib/item-signals';
 import type { MarketItem } from '@/lib/types';
@@ -56,7 +56,6 @@ export function ItemDetailDrawer({
   onClose,
 }: ItemDetailDrawerProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [imgFailed, setImgFailed] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -66,7 +65,6 @@ export function ItemDetailDrawer({
   }, []);
 
   useEffect(() => {
-    setImgFailed(false);
     setCopiedKey(null);
   }, [item?.id]);
 
@@ -137,21 +135,7 @@ export function ItemDetailDrawer({
         {/* Header */}
         <div className="flex items-start justify-between gap-3 rounded-[var(--radius-card)] border-b border-[var(--border)] bg-[var(--subtle)] p-3">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-1.5">
-              {!imgFailed ? (
-                <img
-                  src={getWikiIconUrl(item.icon)}
-                  alt={item.name}
-                  style={{ width: 'var(--item-icon-size)', height: 'var(--item-icon-size)' }}
-                  className="object-contain"
-                  onError={() => setImgFailed(true)}
-                />
-              ) : (
-                <span className="text-xs font-bold text-[var(--muted)]">
-                  {item.name.slice(0, 2).toUpperCase()}
-                </span>
-              )}
-            </div>
+            <OsrsItemIcon icon={item.icon} name={item.name} size="var" framed className="p-1.5" />
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

@@ -2,10 +2,12 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowLeftRight,
   BarChart3,
   Bell,
   BookOpen,
+  Bot,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -15,16 +17,20 @@ import {
   Cpu,
   Flame,
   Globe,
+  Layers,
   LayoutGrid,
+  Lock,
+  LogIn,
+  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
-  Pencil,
   Maximize2,
   Monitor,
   Moon,
   RefreshCw,
   Search,
   Settings,
+  Shield,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -63,6 +69,7 @@ import {
 } from '@/lib/price-alerts';
 import type { LearningTelemetry } from '@/lib/suggestion-learning';
 import {
+  DEFAULT_PINNED_SCREENERS,
   WIKI_LIST_DEFS,
   getWikiListDef,
   matchesWikiList,
@@ -72,11 +79,14 @@ import { applyUiPreferences, loadUiPreferences } from '@/lib/theme-config';
 import { AiAdvisorPanel } from './AiAdvisorPanel';
 import { ArbitragePanel } from './ArbitragePanel';
 import { CommandPalette } from './CommandPalette';
+import { CustomizeScreenersModal } from './CustomizeScreenersModal';
 import { EvidencePlannerPanel } from './EvidencePlannerPanel';
+import { FlipbotChatPanel } from './FlipbotChatPanel';
 import { ItemDetailDrawer } from './ItemDetailDrawer';
 import { LiveDeskPanel } from './LiveDeskPanel';
 import { MarketIndexesStrip } from './MarketIndexesStrip';
 import { MarketOverviewCards } from './MarketOverviewCards';
+import { MarketTodayBanner } from './MarketTodayBanner';
 import type { MarketIndexSummary } from '@/lib/market-indexes';
 import { MyFlipsView } from './MyFlipsView';
 import { NextSuggestionCard } from './NextSuggestionCard';
@@ -85,6 +95,7 @@ import { SettingsPanel } from './SettingsPanel';
 
 const WATCHLIST_STORAGE_KEY = 'osrs_ge_watchlist_v1';
 const AI_ENABLED_STORAGE_KEY = 'osrs_ge_ai_enabled_v1';
+const PINNED_SCREENERS_STORAGE_KEY = 'osrs_ge_pinned_screeners_v2';
 const PAGE_SIZE = 50;
 
 const TIER_STYLES: Record<MarketItem['tier'], string> = {
@@ -95,19 +106,29 @@ const TIER_STYLES: Record<MarketItem['tier'], string> = {
 };
 
 const WIKI_LIST_ICONS: Record<WikiListId, typeof LayoutGrid> = {
-  top_picks: Sparkles,
-  high_volume: Flame,
-  low_vol_margins: Coins,
-  fresh_movers: Sparkles,
-  at_24h_lows: TrendingDown,
-  at_24h_highs: TrendingUp,
-  high_margin: Coins,
-  overnight: Moon,
-  dumps_24h: TrendingDown,
-  high_alch: Wand2,
-  f2p: Globe,
-  tax_free: Zap,
   all: LayoutGrid,
+  starter_flips: Sparkles,
+  high_margin: Coins,
+  price_dip: TrendingDown,
+  dumps_24h: TrendingDown,
+  bulk_margin: Layers,
+  high_volume: Flame,
+  at_24h_lows: TrendingDown,
+  spikes: TrendingUp,
+  stable_flips: Shield,
+  f2p: Globe,
+  volume_spike: Activity,
+  oversold_dip: TrendingDown,
+  momentum_recovery: TrendingUp,
+  low_volatility: Shield,
+  volatile: Activity,
+  top_picks: Sparkles,
+  low_vol_margins: Coins,
+  fresh_movers: Zap,
+  at_24h_highs: TrendingUp,
+  overnight: Moon,
+  high_alch: Wand2,
+  tax_free: Zap,
   watchlist: Star,
 };
 
@@ -117,23 +138,6 @@ const SIGNAL_BADGE_CLASSES: Record<BadgeTone, string> = {
   accent: 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]',
   danger: 'border-[var(--red-border)] bg-[var(--red-bg)] text-[var(--red)]',
   neutral: 'border-[var(--border)] bg-[var(--subtle)] text-[var(--muted)]',
-};
-
-const WIKI_LIST_TOOLTIPS: Record<WikiListId, string> = {
-  top_picks: 'Highest-scoring liquid flips balanced for margin, ROI, and 4h profit',
-  high_volume: 'Fast-moving high-volume items for quick fills',
-  low_vol_margins: 'Slower-moving high-value items (<100k daily vol) with wide post-tax spreads (≥25k GP)',
-  fresh_movers: 'Traded within the last 10 minutes with positive post-tax margin — zero stale bait spreads',
-  at_24h_lows: 'Liquid items trading ≥1.5% below their 24h average low — dip-buy candidates',
-  at_24h_highs: 'Liquid items trading ≥1.5% above their 24h average high — breakout / peak-exit candidates',
-  high_margin: 'Items with the largest post-tax GP profit per item',
-  overnight: 'Wider-spread items suited for slower 8-12h overnight holds',
-  dumps_24h: 'Items trading sharply below their 24h average price (dip candidates)',
-  high_alch: 'Items priced near or below High Alchemy value',
-  f2p: 'Free-to-play tradable Grand Exchange items',
-  tax_free: 'Items exempt from the 2% GE tax (<50 GP or Jagex exempt list)',
-  all: 'Every active Grand Exchange item with live Wiki pricing',
-  watchlist: 'Items you starred to monitor closely',
 };
 
 const SIDEBAR_WIKI_LISTS = WIKI_LIST_DEFS.filter((def) => def.id !== 'watchlist');
@@ -177,7 +181,9 @@ function parseOptionalNumber(raw: string): number | null {
 }
 
 export function MarketTerminal() {
-  const [activeTab, setActiveTab] = useState<'market' | 'arbitrage' | 'flips' | 'evidence' | 'alerts' | 'settings'>('market');
+  const [activeTab, setActiveTab] = useState<
+    'market' | 'arbitrage' | 'flips' | 'chat' | 'evidence' | 'alerts' | 'settings'
+  >('market');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [accountFilter, setAccountFilter] = useState<string>('all');
   const [snapshot, setSnapshot] = useState<MarketSnapshotResponse | null>(null);
@@ -187,8 +193,15 @@ export function MarketTerminal() {
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
+  const [authStatus, setAuthStatus] = useState<{
+    checked: boolean;
+    authenticated: boolean;
+    authRequired: boolean;
+  }>({ checked: false, authenticated: false, authRequired: false });
+  const authStatusRef = useRef(authStatus);
+
   const [search, setSearch] = useState('');
-  const [preset, setPreset] = useState<ScannerPreset>('top_picks');
+  const [preset, setPreset] = useState<ScannerPreset>('all');
   const userSelectedPresetRef = useRef(false);
   const autoRetryDoneRef = useRef(false);
   const loadSeqRef = useRef(0);
@@ -206,10 +219,11 @@ export function MarketTerminal() {
   const [sidebarWidth, setSidebarWidth] = useState(224);
   const sidebarWidthRef = useRef(224);
   const [resizingSidebar, setResizingSidebar] = useState(false);
-  const [listsCollapsed, setListsCollapsed] = useState(false);
   const [sidebarListsCollapsed, setSidebarListsCollapsed] = useState(false);
-  const [hiddenLists, setHiddenLists] = useState<WikiListId[]>([]);
-  const [editingLists, setEditingLists] = useState(false);
+  const [pinnedScreeners, setPinnedScreeners] = useState<WikiListId[]>([
+    ...DEFAULT_PINNED_SCREENERS,
+  ]);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [page, setPage] = useState(1);
 
@@ -250,20 +264,19 @@ export function MarketTerminal() {
         setSidebarWidth(savedWidth);
         sidebarWidthRef.current = savedWidth;
       }
-      if (localStorage.getItem('osrs_ge_lists_collapsed_v1') === '1') {
-        setListsCollapsed(true);
-      }
       if (localStorage.getItem('osrs_ge_sidebar_lists_collapsed_v1') === '1') {
         setSidebarListsCollapsed(true);
       }
-      const savedHidden = localStorage.getItem('osrs_ge_hidden_lists_v1');
-      if (savedHidden) {
+      const savedPinned = localStorage.getItem(PINNED_SCREENERS_STORAGE_KEY);
+      if (savedPinned) {
         const validIds = new Set<string>(WIKI_LIST_DEFS.map((d) => d.id));
-        const parsedHidden = JSON.parse(savedHidden);
-        if (Array.isArray(parsedHidden)) {
-          setHiddenLists(
-            parsedHidden.filter((x): x is WikiListId => typeof x === 'string' && validIds.has(x))
+        const parsedPinned = JSON.parse(savedPinned);
+        if (Array.isArray(parsedPinned)) {
+          const valid = parsedPinned.filter(
+            (x): x is WikiListId => typeof x === 'string' && validIds.has(x) && x !== 'all'
           );
+          const deduped = Array.from(new Set(valid));
+          setPinnedScreeners(['all', ...deduped]);
         }
       }
     } catch {
@@ -289,10 +302,59 @@ export function MarketTerminal() {
     setIgnoredIds(loadIgnoredItemIds());
     setAlertsHydrated(true);
 
+    // Check auth status once on mount (enables graceful public mode with zero 401 console spam)
+    const authController = new AbortController();
+    fetch('/api/auth', { cache: 'no-store', signal: authController.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(async (data) => {
+        if (authController.signal.aborted) return;
+        const nextStatus = {
+          checked: true,
+          authenticated: Boolean(data?.authenticated),
+          authRequired: Boolean(data?.authEnabled || data?.failClosedProduction),
+        };
+        authStatusRef.current = nextStatus;
+        setAuthStatus(nextStatus);
+        if (nextStatus.authenticated) {
+          try {
+            const ledgerRes = await fetch('/api/bookkeeping/matches', {
+              cache: 'no-store',
+              signal: authController.signal,
+            });
+            if (ledgerRes.ok && !authController.signal.aborted) {
+              const ledgerJson = (await ledgerRes.json()) as BookkeepingMatchesResponse;
+              setLedgerData(ledgerJson);
+            }
+          } catch {
+            // ignore transient ledger fetch errors
+          }
+        }
+      })
+      .catch(() => {
+        if (authController.signal.aborted) return;
+        const fallback = { checked: true, authenticated: true, authRequired: false };
+        authStatusRef.current = fallback;
+        setAuthStatus(fallback);
+      });
+
     return () => {
+      authController.abort();
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
+  }, []);
+
+  const handleSavePinnedScreeners = useCallback((nextPinned: WikiListId[]) => {
+    const clean: WikiListId[] = [
+      'all',
+      ...Array.from(new Set(nextPinned.filter((id) => id !== 'all'))),
+    ];
+    setPinnedScreeners(clean);
+    try {
+      localStorage.setItem(PINNED_SCREENERS_STORAGE_KEY, JSON.stringify(clean));
+    } catch {
+      // ignore storage errors
+    }
   }, []);
 
   const handleAlertsChange = useCallback((next: PriceAlert[]) => {
@@ -388,11 +450,16 @@ export function MarketTerminal() {
 
     if (isManual) setRefreshing(true);
     try {
+      const canFetchLedger =
+        authStatusRef.current.checked && authStatusRef.current.authenticated;
       const [marketRes, ledgerRes] = await Promise.all([
         fetch('/api/market', { cache: 'no-store', signal: controller.signal }),
-        fetch('/api/bookkeeping/matches', { cache: 'no-store', signal: controller.signal }).catch(
-          () => null
-        ),
+        canFetchLedger
+          ? fetch('/api/bookkeeping/matches', {
+              cache: 'no-store',
+              signal: controller.signal,
+            }).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       if (seq !== loadSeqRef.current) return;
@@ -533,22 +600,9 @@ export function MarketTerminal() {
   }, [snapshot, drawerItemId]);
 
   const wikiListCounts = useMemo<Record<WikiListId, number>>(() => {
-    const counts: Record<WikiListId, number> = {
-      top_picks: 0,
-      high_volume: 0,
-      low_vol_margins: 0,
-      fresh_movers: 0,
-      at_24h_lows: 0,
-      at_24h_highs: 0,
-      high_margin: 0,
-      overnight: 0,
-      dumps_24h: 0,
-      high_alch: 0,
-      f2p: 0,
-      tax_free: 0,
-      all: 0,
-      watchlist: 0,
-    };
+    const counts = Object.fromEntries(
+      WIKI_LIST_DEFS.map((def) => [def.id, 0])
+    ) as Record<WikiListId, number>;
     if (!snapshot) return counts;
 
     for (const item of snapshot.items) {
@@ -716,9 +770,20 @@ export function MarketTerminal() {
   const isWatchlistNav = activeTab === 'market' && preset === 'watchlist';
   const isArbitrageNav = activeTab === 'arbitrage';
   const isFlipsNav = activeTab === 'flips';
+  const isChatNav = activeTab === 'chat';
   const isEvidenceNav = activeTab === 'evidence';
   const isAlertsNav = activeTab === 'alerts';
   const isSettingsNav = activeTab === 'settings';
+  const isSignedOutPublic =
+    authStatus.checked && authStatus.authRequired && !authStatus.authenticated;
+
+  const displayedScreenerDefs = useMemo(() => {
+    const ids: WikiListId[] = [...pinnedScreeners];
+    if (preset !== 'watchlist' && !ids.includes(preset)) {
+      ids.push(preset);
+    }
+    return ids.map((id) => getWikiListDef(id));
+  }, [pinnedScreeners, preset]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -858,7 +923,7 @@ export function MarketTerminal() {
                 type="button"
                 onClick={() => {
                   setActiveTab('market');
-                  if (preset === 'watchlist') handlePresetChange('top_picks');
+                  if (preset === 'watchlist') handlePresetChange('all');
                 }}
                 title="Live GE market scanner, interactive chart desk, and flip finder"
                 className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
@@ -907,7 +972,7 @@ export function MarketTerminal() {
               <button
                 type="button"
                 onClick={() => setActiveTab('flips')}
-                title="Personal FIFO flip ledger, realized P&L, tax paid, and unmatched sells"
+                title="Personal Portfolio Overview, FIFO flip ledger, realized P&L, tax paid, and unmatched sells"
                 className={`flex w-full items-center justify-between rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
                   isFlipsNav
                     ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
@@ -916,13 +981,27 @@ export function MarketTerminal() {
               >
                 <span className="flex items-center gap-2">
                   <BookOpen className="h-3.5 w-3.5" />
-                  <span>Ledger</span>
+                  <span>Portfolio</span>
                 </span>
                 {totalNeedsReviewCount > 0 && (
                   <span className="rounded-[var(--radius-btn)] border border-[var(--red)] bg-[var(--canvas)] px-1.5 py-0.5 text-[10px] text-[var(--red)] tabular-nums">
                     {totalNeedsReviewCount}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('chat')}
+                title="Conversational Flipbot Chat powered by Gemini + live post-tax OSRS Wiki prices"
+                className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                  isChatNav
+                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                    : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span>Flipbot Chat</span>
               </button>
 
               <button
@@ -1071,7 +1150,7 @@ export function MarketTerminal() {
                       key={def.id}
                       type="button"
                       onClick={() => handlePresetChange(def.id)}
-                      title={WIKI_LIST_TOOLTIPS[def.id]}
+                      title={def.description}
                       className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-btn)] border px-2 py-1.5 text-left transition ${
                         active
                           ? 'border-[var(--border)] bg-[var(--subtle)] font-bold text-[var(--text)]'
@@ -1164,6 +1243,15 @@ export function MarketTerminal() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5 text-xs">
+              {isSignedOutPublic && (
+                <a
+                  href="/login?next=/"
+                  className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2 py-1 text-[11px] font-bold text-[var(--accent-text)]"
+                >
+                  <LogIn className="h-3 w-3" />
+                  <span>Sign In</span>
+                </a>
+              )}
               <button
                 type="button"
                 onClick={toggleAiAdvisor}
@@ -1196,7 +1284,7 @@ export function MarketTerminal() {
               type="button"
               onClick={() => {
                 setActiveTab('market');
-                if (preset === 'watchlist') handlePresetChange('top_picks');
+                if (preset === 'watchlist') handlePresetChange('all');
               }}
               className={`shrink-0 rounded-[var(--radius-btn)] px-2.5 py-1 font-bold whitespace-nowrap ${
                 isScannerNav ? 'bg-[var(--subtle)] text-[var(--text)]' : 'text-[var(--muted)]'
@@ -1232,7 +1320,19 @@ export function MarketTerminal() {
                 isFlipsNav ? 'bg-[var(--subtle)] text-[var(--text)]' : 'text-[var(--muted)]'
               }`}
             >
-              Ledger{totalNeedsReviewCount > 0 ? ` (${totalNeedsReviewCount})` : ''}
+              Portfolio{totalNeedsReviewCount > 0 ? ` (${totalNeedsReviewCount})` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('chat')}
+              title="Conversational Flipbot Chat"
+              className={`shrink-0 rounded-[var(--radius-btn)] px-2.5 py-1 font-bold whitespace-nowrap ${
+                isChatNav
+                  ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                  : 'text-[var(--muted)]'
+              }`}
+            >
+              Flipbot
             </button>
             <button
               type="button"
@@ -1392,78 +1492,169 @@ export function MarketTerminal() {
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                   <span>Sync</span>
                 </button>
+
+                {isSignedOutPublic && (
+                  <a
+                    href="/login?next=/"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] transition hover:opacity-90"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </a>
+                )}
               </div>
             </>
+          ) : activeTab === 'chat' ? (
+            <div className="flex w-full items-center justify-between text-xs">
+              <div className="font-bold tracking-wider text-[var(--text)]">
+                Flipbot Chat — Live OSRS GE Assistant
+              </div>
+              <div className="flex items-center gap-2">
+                {isSignedOutPublic && (
+                  <a
+                    href="/login?next=/"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('settings')}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  <span>Gem Persona</span>
+                </button>
+              </div>
+            </div>
           ) : activeTab === 'settings' ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
-                Settings — Theme, Feel &amp; Display
+                Settings — Theme, Bridge, Sync &amp; Gem Persona
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('market')}
-                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
-              >
-                <span>Back to Desk</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {isSignedOutPublic && (
+                  <a
+                    href="/login?next=/"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('market')}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
+                >
+                  <span>Back to Desk</span>
+                </button>
+              </div>
             </div>
           ) : activeTab === 'arbitrage' ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
                 Arbitrage — Sets, Decanting &amp; Recipes
               </div>
-              <button
-                type="button"
-                onClick={() => loadSnapshot(true)}
-                disabled={refreshing}
-                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                <span>Refresh Market</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {isSignedOutPublic && (
+                  <a
+                    href="/login?next=/"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => loadSnapshot(true)}
+                  disabled={refreshing}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span>Refresh Market</span>
+                </button>
+              </div>
             </div>
           ) : activeTab === 'alerts' ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
                 Alerts — Price Triggers, Discord Webhook &amp; Ignored Gear
               </div>
-              <button
-                type="button"
-                onClick={() => loadSnapshot(true)}
-                disabled={refreshing}
-                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                <span>Refresh Market</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {isSignedOutPublic && (
+                  <a
+                    href="/login?next=/"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => loadSnapshot(true)}
+                  disabled={refreshing}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span>Refresh Market</span>
+                </button>
+              </div>
             </div>
           ) : activeTab === 'evidence' ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
                 Evidence Bot — Deterministic Planner
               </div>
-              <button
-                type="button"
-                onClick={() => loadSnapshot(true)}
-                disabled={refreshing}
-                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                <span>Refresh Market</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('chat')}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] px-2.5 py-1.5 font-bold text-[var(--accent-fg)] hover:opacity-90"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span>Chat with Flipbot</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => loadSnapshot(true)}
+                  disabled={refreshing}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span>Refresh Market</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="flex w-full items-center justify-between text-xs">
-              <div className="font-bold tracking-wider text-[var(--text)]">Ledger</div>
-              <button
-                type="button"
-                onClick={() => loadSnapshot(true)}
-                disabled={refreshing}
-                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
-              </button>
+              <div className="font-bold tracking-wider text-[var(--text)]">
+                Portfolio &amp; Ledger
+              </div>
+              <div className="flex items-center gap-2">
+                {isSignedOutPublic && (
+                  <a
+                    href="/login?next=/"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => loadSnapshot(true)}
+                  disabled={refreshing}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
             </div>
           )}
         </header>
@@ -1471,7 +1662,22 @@ export function MarketTerminal() {
         {/* Main Workspace Body */}
         <main className="w-full min-w-0 flex-1 space-y-3 overflow-x-hidden px-3.5 py-3.5 sm:px-5">
           {activeTab === 'settings' ? (
-            <SettingsPanel />
+            <SettingsPanel
+              authenticated={!isSignedOutPublic}
+              authRequired={authStatus.authRequired}
+            />
+          ) : activeTab === 'chat' ? (
+            <FlipbotChatPanel
+              cashStackCap={cashStackCap}
+              membersFilter={filters.members}
+              accountName={accountFilter}
+              authenticated={!isSignedOutPublic}
+              onSelectItemId={(id) => {
+                setActiveTab('market');
+                selectDeskItem(id, true);
+              }}
+              onOpenSettings={() => setActiveTab('settings')}
+            />
           ) : activeTab === 'alerts' ? (
             <PriceAlertsPanel
               items={snapshot?.items ?? []}
@@ -1496,16 +1702,85 @@ export function MarketTerminal() {
               }}
             />
           ) : activeTab === 'flips' ? (
-            <MyFlipsView
-              marketItems={snapshot?.items ?? []}
-              accountFilter={accountFilter}
-              onAccountFilterChange={setAccountFilter}
-            />
+            isSignedOutPublic ? (
+              <section className="glass-card mx-auto max-w-2xl rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6 text-center shadow-lg">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[var(--radius-card)] border border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <h2 className="mt-3 text-base font-bold text-[var(--text)]">
+                  Personal Portfolio &amp; Ledger is Locked
+                </h2>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[var(--muted)]">
+                  Sign in with your access passcode to view your private Supabase flip history,
+                  cumulative profit analytics, open positions, and Flipping Utilities imports.
+                </p>
+                <div className="mt-4">
+                  <a
+                    href="/login?next=/"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 text-xs font-bold text-[var(--accent-text)] transition hover:opacity-90"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In with Passcode</span>
+                  </a>
+                </div>
+              </section>
+            ) : (
+              <MyFlipsView
+                marketItems={snapshot?.items ?? []}
+                accountFilter={accountFilter}
+                onAccountFilterChange={setAccountFilter}
+              />
+            )
           ) : activeTab === 'evidence' ? (
-            <EvidencePlannerPanel
-              marketItems={snapshot?.items ?? []}
-              onSelectItemId={(id) => setDrawerItemId(id)}
-            />
+            <div className="space-y-3">
+              {/* Prominent shortcut to conversational Flipbot Chat */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--accent)] bg-[var(--accent-bg)] px-4 py-3">
+                <div className="flex items-center gap-2.5">
+                  <Bot className="h-5 w-5 shrink-0 text-[var(--accent)]" />
+                  <div>
+                    <div className="text-xs font-bold text-[var(--text)]">
+                      Want to type &amp; talk directly to Flipbot?
+                    </div>
+                    <div className="text-[11px] text-[var(--muted)]">
+                      Ask about live GE spreads, dumps, starter flips, or your flip history in
+                      conversational chat.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('chat')}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-3.5 py-1.5 font-mono text-xs font-bold text-[var(--accent-text)] transition hover:opacity-90"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span>Chat with Flipbot</span>
+                </button>
+              </div>
+
+              {isSignedOutPublic ? (
+                <section className="glass-card mx-auto max-w-2xl rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6 text-center">
+                  <Lock className="mx-auto h-6 w-6 text-[var(--accent)]" />
+                  <h2 className="mt-2 text-sm font-bold text-[var(--text)]">
+                    Evidence Bot Requires Sign-In
+                  </h2>
+                  <p className="mt-1 text-xs text-[var(--muted)]">
+                    Sign in with your passcode to run the deterministic local Evidence Bot planner.
+                  </p>
+                  <a
+                    href="/login?next=/"
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 text-xs font-bold text-[var(--accent-text)] hover:opacity-90"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </a>
+                </section>
+              ) : (
+                <EvidencePlannerPanel
+                  marketItems={snapshot?.items ?? []}
+                  onSelectItemId={(id) => setDrawerItemId(id)}
+                />
+              )}
+            </div>
           ) : (
             <>
               {error && (
@@ -1523,7 +1798,8 @@ export function MarketTerminal() {
                 </div>
               )}
 
-              {/* Top Session & Ledger Strip */}
+              {/* Top Session & Ledger Strip (signed-in users only) */}
+              {!isSignedOutPublic && (
               <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-1.5 text-[11px]">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1688,6 +1964,7 @@ export function MarketTerminal() {
                   </div>
                 )}
               </section>
+              )}
 
               {/* Next Suggestion Card */}
               <NextSuggestionCard
@@ -1886,8 +2163,8 @@ export function MarketTerminal() {
                   </section>
                 ))}
 
-              {/* Optional On-Demand AI Advisor */}
-              {aiEnabled && (
+              {/* Optional On-Demand AI Advisor (signed-in users only) */}
+              {aiEnabled && !isSignedOutPublic && (
                 <AiAdvisorPanel
                   membersFilter={filters.members}
                   ignoredIds={ignoredIdSet}
@@ -1905,140 +2182,67 @@ export function MarketTerminal() {
                 onSelectIndex={setActiveIndex}
               />
 
-              {/* Horizontal Wiki Lists Bar (Collapsible + Editable) */}
-              <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setListsCollapsed((prev) => {
-                        const next = !prev;
-                        try {
-                          localStorage.setItem('osrs_ge_lists_collapsed_v1', next ? '1' : '0');
-                        } catch {}
-                        return next;
-                      });
-                    }}
-                    className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
-                    title={listsCollapsed ? 'Expand Wiki Lists' : 'Collapse Wiki Lists'}
+              {/* Sleek Screener Presets Bar + Customize Button */}
+              <section className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  <span
+                    className="mr-1 inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border-subtle)] bg-[var(--canvas)] px-2 py-1 font-mono text-[10px] font-semibold text-[var(--muted)] tabular-nums"
+                    title="Live OSRS Wiki 1-minute & 1-hour price feed status"
                   >
-                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[var(--dim)] uppercase">
-                      {listsCollapsed ? (
-                        <ChevronRight className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      ) : (
-                        <ChevronDown className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      )}
-                      <span>WIKI LISTS</span>
-                      {hiddenLists.length > 0 && (
-                        <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1 py-px text-[9px] font-normal text-[var(--muted)] normal-case">
-                          {WIKI_LIST_DEFS.length - hiddenLists.length}/{WIKI_LIST_DEFS.length} shown
-                        </span>
-                      )}
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--green)]" />
+                    <span>
+                      {snapshot
+                        ? `Updated ${new Date(snapshot.updatedAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}`
+                        : 'Connecting…'}
                     </span>
-                    <span className="font-mono text-[10px] text-[var(--muted)]">
-                      {listsCollapsed
-                        ? `${WIKI_LIST_DEFS.find((d) => d.id === preset)?.label ?? 'Custom'} (collapsed)`
-                        : 'Click to collapse'}
-                    </span>
-                  </button>
-                  {!listsCollapsed && (
-                    <div className="flex shrink-0 items-center gap-1">
-                      {editingLists && hiddenLists.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHiddenLists([]);
-                            try {
-                              localStorage.setItem('osrs_ge_hidden_lists_v1', '[]');
-                            } catch {}
-                          }}
-                          className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]"
-                          title="Show all scanner pills"
-                        >
-                          Reset
-                        </button>
-                      )}
+                  </span>
+
+                  {displayedScreenerDefs.map((def) => {
+                    const active = preset === def.id;
+                    const count = snapshot ? wikiListCounts[def.id] : null;
+                    return (
                       <button
+                        key={def.id}
                         type="button"
-                        onClick={() => setEditingLists((v) => !v)}
-                        title={editingLists ? 'Done editing visible Wiki Lists' : 'Show or hide Wiki List pills'}
-                        className={`inline-flex items-center gap-1 rounded-[var(--radius-btn)] border px-1.5 py-0.5 text-[10px] font-bold transition ${
-                          editingLists
-                            ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
-                            : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                        onClick={() => handlePresetChange(def.id)}
+                        title={def.description}
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 py-1 text-[11px] font-bold transition ${
+                          active
+                            ? 'border-[var(--gold)] bg-[var(--gold-bg)] text-[var(--gold)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
                         }`}
                       >
-                        <Pencil className="h-2.5 w-2.5" />
-                        <span>{editingLists ? 'Done' : 'Edit'}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-                {!listsCollapsed && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    {WIKI_LIST_DEFS.filter(
-                      (def) => editingLists || !hiddenLists.includes(def.id) || preset === def.id
-                    ).map((def) => {
-                      const active = preset === def.id;
-                      const isHidden = hiddenLists.includes(def.id);
-                      const count = snapshot ? wikiListCounts[def.id] : null;
-                      return (
-                        <button
-                          key={def.id}
-                          type="button"
-                          onClick={() => {
-                            if (editingLists) {
-                              setHiddenLists((prev) => {
-                                const next = prev.includes(def.id)
-                                  ? prev.filter((id) => id !== def.id)
-                                  : [...prev, def.id];
-                                try {
-                                  localStorage.setItem('osrs_ge_hidden_lists_v1', JSON.stringify(next));
-                                } catch {}
-                                return next;
-                              });
-                            } else {
-                              handlePresetChange(def.id);
-                            }
-                          }}
-                          title={
-                            editingLists
-                              ? isHidden
-                                ? `Click to show "${def.label}"`
-                                : `Click to hide "${def.label}"`
-                              : WIKI_LIST_TOOLTIPS[def.id]
-                          }
-                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border px-2 py-1 text-[11px] font-bold transition ${
-                            editingLists
-                              ? isHidden
-                                ? 'border-dashed border-[var(--border)] bg-[var(--canvas)] text-[var(--dim)] opacity-55 hover:border-[var(--accent)] hover:opacity-100'
-                                : 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
-                              : active
-                                ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
-                                : 'border-[var(--border-subtle)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                        <span>{def.label}</span>
+                        <span
+                          className={`rounded px-1 py-0.5 font-mono text-[10px] tabular-nums ${
+                            active
+                              ? 'bg-[var(--canvas)] text-[var(--gold)]'
+                              : 'bg-[var(--subtle)] text-[var(--dim)]'
                           }`}
                         >
-                          {editingLists && (
-                            <span className="text-[10px]">{isHidden ? '+' : '✓'}</span>
-                          )}
-                          <span>{def.label}</span>
-                          {!editingLists && (
-                            <span
-                              className={`rounded-[var(--radius-btn)] px-1 py-0.5 text-[10px] tabular-nums ${
-                                active
-                                  ? 'bg-[var(--canvas)] text-[var(--accent)]'
-                                  : 'bg-[var(--subtle)] text-[var(--dim)]'
-                              }`}
-                            >
-                              {count !== null ? count.toLocaleString('en-US') : '—'}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                          {count !== null ? count.toLocaleString('en-US') : '—'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(true)}
+                  title="Choose and reorder up to 8 pinned screeners"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 text-[11px] font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>Customize</span>
+                </button>
               </section>
+
+              {/* Market Today Regime Banner */}
+              <MarketTodayBanner items={snapshot?.items ?? []} ignoredIds={ignoredIdSet} />
 
               {/* Results Bar & Pagination */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
@@ -2547,6 +2751,13 @@ export function MarketTerminal() {
         }}
         onNavigateTab={(tab) => setActiveTab(tab)}
         onSelectAccount={(account) => setAccountFilter(account)}
+      />
+
+      <CustomizeScreenersModal
+        open={customizeOpen}
+        pinnedIds={pinnedScreeners}
+        onClose={() => setCustomizeOpen(false)}
+        onSave={handleSavePinnedScreeners}
       />
     </div>
   );

@@ -16,7 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { FormattedNumberInput } from '@/components/FormattedNumberInput';
-import { formatGp, getWikiIconUrl } from '@/lib/ge-math';
+import { OsrsItemIcon } from '@/components/OsrsItemIcon';
+import { formatGp } from '@/lib/ge-math';
 import {
   sendDiscordAlert,
   type PriceAlert,
@@ -283,11 +284,7 @@ export function PriceAlertsPanel({
                       className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-[var(--subtle)]"
                     >
                       <span className="flex items-center gap-2 truncate text-[var(--text)]">
-                        <img
-                          src={getWikiIconUrl(item.icon)}
-                          alt={item.name}
-                          className="h-4 w-4 shrink-0 object-contain"
-                        />
+                        <OsrsItemIcon icon={item.icon} name={item.name} size={16} />
                         <span className="truncate">{item.name}</span>
                       </span>
                       <span className="shrink-0 font-mono text-[11px] text-[var(--muted)]">
@@ -438,13 +435,7 @@ export function PriceAlertsPanel({
                   className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs"
                 >
                   <div className="flex items-center gap-2.5">
-                    {live && (
-                      <img
-                        src={getWikiIconUrl(live.icon)}
-                        alt={alert.itemName}
-                        className="h-5 w-5 shrink-0 object-contain"
-                      />
-                    )}
+                    <OsrsItemIcon icon={live?.icon} name={alert.itemName} size={20} framed />
                     <div>
                       <button
                         type="button"
@@ -544,11 +535,7 @@ export function PriceAlertsPanel({
                   className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-[var(--subtle)]"
                 >
                   <span className="flex items-center gap-2 truncate text-[var(--text)]">
-                    <img
-                      src={getWikiIconUrl(item.icon)}
-                      alt={item.name}
-                      className="h-4 w-4 shrink-0 object-contain"
-                    />
+                    <OsrsItemIcon icon={item.icon} name={item.name} size={16} />
                     <span className="truncate">{item.name}</span>
                   </span>
                   <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[var(--muted)]">
@@ -572,13 +559,11 @@ export function PriceAlertsPanel({
                 key={id}
                 className="inline-flex items-center gap-2 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 text-xs"
               >
-                {item && (
-                  <img
-                    src={getWikiIconUrl(item.icon)}
-                    alt={item.name}
-                    className="h-4 w-4 shrink-0 object-contain"
-                  />
-                )}
+                <OsrsItemIcon
+                  icon={item?.icon}
+                  name={item ? item.name : `Item #${id}`}
+                  size={16}
+                />
                 <button
                   type="button"
                   onClick={() => onSelectItemId(id)}

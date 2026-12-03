@@ -9,6 +9,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { OsrsItemIcon } from '@/components/OsrsItemIcon';
 import { formatGp, formatPercent } from '@/lib/ge-math';
 import {
   computeMarketIndexes,
@@ -130,8 +131,16 @@ export function MarketIndexesStrip({
                 <div className="flex items-center justify-between gap-1.5 border-t border-[var(--border-subtle)] pt-1.5 text-[10px]">
                   {index.topMover ? (
                     <>
-                      <span className="truncate text-[var(--muted)]">
-                        Top: <span className="text-[var(--accent)]">{index.topMover.name}</span>
+                      <span className="inline-flex min-w-0 items-center gap-1.5 text-[var(--muted)]">
+                        <OsrsItemIcon
+                          icon={index.topMover.icon}
+                          name={index.topMover.name}
+                          size={14}
+                        />
+                        <span className="truncate">
+                          Top:{' '}
+                          <span className="text-[var(--accent)]">{index.topMover.name}</span>
+                        </span>
                       </span>
                       <span className={`shrink-0 font-semibold tabular-nums ${moverColor}`}>
                         {formatPercent(index.topMover.change24hPct)}

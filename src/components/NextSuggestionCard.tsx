@@ -11,12 +11,12 @@ import {
   SkipForward,
   Sparkles,
 } from 'lucide-react';
+import { OsrsItemIcon } from '@/components/OsrsItemIcon';
 import {
   formatCompactNumber,
   formatGp,
   formatPercent,
   formatSignedGp,
-  getWikiIconUrl,
 } from '@/lib/ge-math';
 import type {
   EnrichedSuggestion,
@@ -472,17 +472,13 @@ export function NextSuggestionCard({
               onClick={() => onSelectItem(current.item)}
               className="flex min-w-0 items-center gap-3 text-left transition hover:opacity-90"
             >
-              <span className="flex shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-1.5">
-                <img
-                  src={getWikiIconUrl(current.item.icon)}
-                  alt={current.item.name}
-                  style={{ width: 'var(--item-icon-size)', height: 'var(--item-icon-size)' }}
-                  className="object-contain"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                  }}
-                />
-              </span>
+              <OsrsItemIcon
+                icon={current.item.icon}
+                name={current.item.name}
+                size="var"
+                framed
+                className="p-1.5"
+              />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="truncate text-sm font-bold text-[var(--text)]">
@@ -654,18 +650,11 @@ export function NextSuggestionCard({
                     className="flex items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-[var(--border-subtle)] bg-[var(--canvas)] px-2.5 py-1.5 text-left transition hover:border-[var(--border)] hover:bg-[var(--subtle)]"
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <img
-                        src={getWikiIconUrl(suggestion.item.icon)}
-                        alt={suggestion.item.name}
-                        loading="lazy"
-                        style={{
-                          width: 'calc(var(--item-icon-size) * 0.7)',
-                          height: 'calc(var(--item-icon-size) * 0.7)',
-                        }}
-                        className="shrink-0 object-contain"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = 'none';
-                        }}
+                      <OsrsItemIcon
+                        icon={suggestion.item.icon}
+                        name={suggestion.item.name}
+                        size="var"
+                        varScale={0.7}
                       />
                       <span className="truncate text-[11px] font-medium text-[var(--text)]">
                         {suggestion.item.name}

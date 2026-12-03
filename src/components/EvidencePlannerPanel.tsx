@@ -14,7 +14,8 @@ import {
   Terminal,
 } from 'lucide-react';
 import { FormattedNumberInput } from '@/components/FormattedNumberInput';
-import { formatGp, formatPercent, getWikiIconUrl } from '@/lib/ge-math';
+import { OsrsItemIcon } from '@/components/OsrsItemIcon';
+import { formatGp, formatPercent } from '@/lib/ge-math';
 import type {
   EvidenceHorizonInput,
   EvidenceOfferAction,
@@ -755,23 +756,7 @@ export function EvidencePlannerPanel({
                               onClick={() => resolvedId && onSelectItemId(resolvedId)}
                               className="inline-flex items-center gap-2 text-left transition hover:text-[var(--text)] disabled:cursor-default"
                             >
-                              {matched && (
-                                <span className="flex shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-1">
-                                  <img
-                                    src={getWikiIconUrl(matched.icon)}
-                                    alt={offer.item}
-                                    loading="lazy"
-                                    style={{
-                                      width: 'var(--item-icon-size)',
-                                      height: 'var(--item-icon-size)',
-                                    }}
-                                    className="object-contain"
-                                    onError={(e) => {
-                                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                                    }}
-                                  />
-                                </span>
-                              )}
+                              <OsrsItemIcon icon={matched?.icon} name={offer.item} size="var" framed />
                               <div>
                                 <div className="flex items-center gap-1 font-bold text-[var(--text)]">
                                   <span>{offer.item}</span>
@@ -929,23 +914,7 @@ export function EvidencePlannerPanel({
                               onClick={() => resolvedId && onSelectItemId(resolvedId)}
                               className="inline-flex items-center gap-2 text-left transition hover:text-[var(--text)] disabled:cursor-default"
                             >
-                              {matched && (
-                                <span className="flex shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-1">
-                                  <img
-                                    src={getWikiIconUrl(matched.icon)}
-                                    alt={row.item}
-                                    loading="lazy"
-                                    style={{
-                                      width: 'var(--item-icon-size)',
-                                      height: 'var(--item-icon-size)',
-                                    }}
-                                    className="object-contain"
-                                    onError={(e) => {
-                                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                                    }}
-                                  />
-                                </span>
-                              )}
+                              <OsrsItemIcon icon={matched?.icon} name={row.item} size="var" framed />
                               <div>
                                 <div className="flex items-center gap-1 font-bold text-[var(--text)]">
                                   <span>{row.item}</span>

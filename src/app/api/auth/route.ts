@@ -25,11 +25,13 @@ export async function GET(req: NextRequest) {
     ? await verifySessionToken(cookieVal, getSessionSecret())
     : !shouldFailClosedProduction();
 
+  const failClosed = shouldFailClosedProduction();
   return NextResponse.json(
     {
       authEnabled: Boolean(accessKey),
+      authRequired: Boolean(accessKey) || failClosed,
       authenticated,
-      failClosedProduction: shouldFailClosedProduction(),
+      failClosedProduction: failClosed,
     },
     {
       status: 200,

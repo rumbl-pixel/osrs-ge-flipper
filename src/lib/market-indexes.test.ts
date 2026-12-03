@@ -64,7 +64,9 @@ test('computeMarketIndexes calculates averages, volume, and top mover by absolut
   assert.equal(megaRares.totalVolume24h, 250);
   assert.equal(megaRares.avgChange24hPct, -1.0); // (2.5 + -4.5) / 2, null ignored
   assert.deepEqual(megaRares.topMover, {
+    id: 27277,
     name: "Tumeken's shadow (uncharged)",
+    icon: "Tumeken's shadow (uncharged).png",
     change24hPct: -4.5,
   });
 
@@ -75,7 +77,9 @@ test('computeMarketIndexes calculates averages, volume, and top mover by absolut
   assert.ok(pvmGear.avgChange24hPct !== null);
   assert.ok(Math.abs(pvmGear.avgChange24hPct - 2.5) < 1e-9);
   assert.deepEqual(pvmGear.topMover, {
+    id: 4151,
     name: 'Abyssal whip',
+    icon: 'Abyssal whip.png',
     change24hPct: 3.2,
   });
 

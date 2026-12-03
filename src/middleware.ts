@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   getAppAccessKey,
   getSessionSecret,
+  isPublicReadOnlyRoute,
   isSensitiveApiPath,
   SESSION_COOKIE_NAME,
   shouldFailClosedProduction,
@@ -35,11 +36,19 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const isApi = pathname.startsWith('/api/');
-  const isImportRoute = pathname === '/api/import/flipping-utilities';
+  // Public read-only market scanner, Gemini Gem brief page (/bot), Wiki market proxy,
+  // and /api/public/** read-only brief feed require zero personal/Supabase data.
+  if (isPublicReadOnlyRoute(pathname, req.method)) {
+    return NextResponse.next();
+  }
 
-  // Allow RuneLite / watcher bearer-authenticated imports directly
-  if (isImportRoute) {
+  const isApi = pathname.startsWith('/api/');
+  const isBearerAllowedRoute =
+    pathname === '/api/import/flipping-utilities' ||
+    (pathname === '/api/settings/sync' && req.method.toUpperCase() === 'GET');
+
+  // Allow RuneLite / local watcher bearer-authenticated imports & sync config reads
+  if (isBearerAllowedRoute) {
     const ingestToken = process.env.TRADES_INGEST_TOKEN?.trim();
     if (
       ingestToken &&
@@ -85,7 +94,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Case 2: APP_ACCESS_KEY unset in production -> fail closed on sensitive APIs
+  // Case 2: APP_ACCESS_KEY unset in production -> fail closed on all sensitive private APIs
   if (shouldFailClosedProduction() && isSensitiveApiPath(pathname)) {
     return NextResponse.json(
       {

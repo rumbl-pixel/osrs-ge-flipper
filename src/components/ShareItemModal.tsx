@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Image as ImageIcon, Link2, Share2, X } from 'lucide-react';
+import { OsrsItemIcon } from '@/components/OsrsItemIcon';
 import {
   formatCompactNumber,
   formatGp,
@@ -407,9 +408,10 @@ export function ShareItemModal({ item, isOpen, onClose }: ShareItemModalProps) {
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--subtle)] px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Share2 className="h-4 w-4 text-[var(--accent)]" />
-            <h3 className="font-mono text-xs font-bold tracking-wider text-[var(--text)] uppercase">
+          <div className="flex min-w-0 items-center gap-2">
+            <Share2 className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+            <OsrsItemIcon icon={item.icon} name={item.name} size={20} framed />
+            <h3 className="truncate font-mono text-xs font-bold tracking-wider text-[var(--text)] uppercase">
               SHARE FLIP CARD · {item.name}
             </h3>
           </div>

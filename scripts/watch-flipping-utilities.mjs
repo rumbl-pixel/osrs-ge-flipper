@@ -3,10 +3,18 @@ import fs from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
 
 function loadEnvLocalIfPresent() {
-  const envPath = path.join(process.cwd(), '.env.local');
-  if (!fs.existsSync(envPath)) return;
+  const candidates = [
+    path.join(process.cwd(), '.env.local'),
+    path.join(REPO_ROOT, '.env.local'),
+  ];
+  const envPath = candidates.find((p) => fs.existsSync(p));
+  if (!envPath) return;
 
   const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
   for (const line of lines) {
@@ -32,10 +40,68 @@ loadEnvLocalIfPresent();
 
 const API_URL =
   process.env.SYNC_API_URL?.trim() ||
-  'http://localhost:3000/api/import/flipping-utilities';
+  'https://osrs-ge-flipper.vercel.app/api/import/flipping-utilities';
+const SETTINGS_URL =
+  process.env.SYNC_SETTINGS_URL?.trim() ||
+  API_URL.replace(/\/api\/import\/flipping-utilities\/?$/, '/api/settings/sync');
 const INGEST_TOKEN = process.env.TRADES_INGEST_TOKEN?.trim() || '';
-const DEBOUNCE_MS = 2_000;
+const ENV_ALLOWED_ACCOUNTS = (process.env.SYNC_ALLOWED_ACCOUNTS || 'r umbl')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const DEBOUNCE_MS = 1_500;
 const FALLBACK_RESCAN_MS = 15_000;
+const SETTINGS_CACHE_MS = 10_000;
+const MAX_BATCH_BYTES = 1_800_000; // safely below Vercel's 4.5 MB limit
+const MAX_BATCH_OFFERS = 4_000;
+const RUN_ONCE = process.argv.includes('--once');
+
+let cachedRemoteSettings = {
+  fetchedAt: 0,
+  autoSyncEnabled: true,
+  allowedAccounts: ENV_ALLOWED_ACCOUNTS,
+};
+let lastPauseLogged = false;
+
+async function fetchLiveSyncSettings() {
+  const now = Date.now();
+  if (now - cachedRemoteSettings.fetchedAt < SETTINGS_CACHE_MS) {
+    return cachedRemoteSettings;
+  }
+
+  try {
+    const headers = {};
+    if (INGEST_TOKEN) {
+      headers.Authorization = `Bearer ${INGEST_TOKEN}`;
+    }
+    const res = await fetch(SETTINGS_URL, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (res.ok) {
+      const json = await res.json().catch(() => null);
+      if (json?.settings && typeof json.settings === 'object') {
+        cachedRemoteSettings = {
+          fetchedAt: now,
+          autoSyncEnabled:
+            typeof json.settings.autoSyncEnabled === 'boolean'
+              ? json.settings.autoSyncEnabled
+              : true,
+          allowedAccounts: Array.isArray(json.settings.allowedAccounts)
+            ? json.settings.allowedAccounts.map((s) => String(s).trim()).filter(Boolean)
+            : ENV_ALLOWED_ACCOUNTS,
+        };
+        return cachedRemoteSettings;
+      }
+    }
+  } catch {
+    // Fall back to last known / env settings if offline
+  }
+
+  cachedRemoteSettings.fetchedAt = now;
+  return cachedRemoteSettings;
+}
 
 export function isAccountTradeFile(filename) {
   const lower = filename.toLowerCase();
@@ -53,6 +119,12 @@ function deriveAccountName(filename) {
       .replace(/\.json$/i, '')
       .trim() || 'main'
   );
+}
+
+function isAccountAllowed(accountName, allowedAccounts) {
+  if (!allowedAccounts || allowedAccounts.length === 0) return true;
+  const target = accountName.trim().toLowerCase();
+  return allowedAccounts.some((acc) => acc.trim().toLowerCase() === target);
 }
 
 function getCliDirFlag() {
@@ -91,11 +163,101 @@ async function resolveWatchDir() {
 }
 
 const lastSyncedHash = new Map();
+const lastItemHashes = new Map(); // filePath -> Map<itemKey, sha256>
 const pendingTimers = new Map();
 const inFlightFiles = new Set();
 
+function countItemOffers(item) {
+  if (!item || typeof item !== 'object') return 0;
+  const sO = item.h && typeof item.h === 'object' ? item.h.sO : null;
+  return Array.isArray(sO) ? sO.length : 0;
+}
+
+function buildDeltaBatches(filePath, parsedJson) {
+  if (
+    !parsedJson ||
+    typeof parsedJson !== 'object' ||
+    Array.isArray(parsedJson) ||
+    !Array.isArray(parsedJson.trades)
+  ) {
+    return { batches: [parsedJson], nextHashes: null };
+  }
+
+  const prevHashes = lastItemHashes.get(filePath) ?? new Map();
+  const nextHashes = new Map();
+  const changedItems = [];
+
+  for (let i = 0; i < parsedJson.trades.length; i += 1) {
+    const item = parsedJson.trades[i];
+    const serialized = JSON.stringify(item);
+    const key =
+      item && typeof item === 'object' && typeof item.id === 'number'
+        ? `id:${item.id}:${item.fB ?? ''}`
+        : `idx:${i}`;
+    const h = createHash('sha256').update(serialized).digest('hex');
+    nextHashes.set(key, h);
+    if (prevHashes.get(key) !== h) {
+      changedItems.push({
+        item,
+        bytes: Buffer.byteLength(serialized, 'utf8'),
+        offers: countItemOffers(item),
+      });
+    }
+  }
+
+  if (changedItems.length === 0) {
+    return { batches: [], nextHashes };
+  }
+
+  const batches = [];
+  let currentTrades = [];
+  let currentBytes = 0;
+  let currentOffers = 0;
+
+  for (const entry of changedItems) {
+    const wouldOverflow =
+      currentTrades.length > 0 &&
+      (currentBytes + entry.bytes > MAX_BATCH_BYTES ||
+        currentOffers + entry.offers > MAX_BATCH_OFFERS);
+
+    if (wouldOverflow) {
+      batches.push({ trades: currentTrades });
+      currentTrades = [];
+      currentBytes = 0;
+      currentOffers = 0;
+    }
+
+    currentTrades.push(entry.item);
+    currentBytes += entry.bytes;
+    currentOffers += entry.offers;
+  }
+
+  if (currentTrades.length > 0) {
+    batches.push({ trades: currentTrades });
+  }
+
+  return { batches, nextHashes };
+}
+
 async function syncFile(filePath, filename) {
   if (!isAccountTradeFile(filename) || inFlightFiles.has(filePath)) {
+    return;
+  }
+
+  const settings = await fetchLiveSyncSettings();
+  if (!settings.autoSyncEnabled) {
+    if (!lastPauseLogged) {
+      console.log(
+        `[${new Date().toLocaleTimeString()}] Auto-sync is paused in Web Settings — waiting for toggle ON.`
+      );
+      lastPauseLogged = true;
+    }
+    return;
+  }
+  lastPauseLogged = false;
+
+  const accountName = deriveAccountName(filename);
+  if (!isAccountAllowed(accountName, settings.allowedAccounts)) {
     return;
   }
 
@@ -113,38 +275,67 @@ async function syncFile(filePath, filename) {
     try {
       parsedJson = JSON.parse(rawText);
     } catch {
-      // Transient partial write from Java; next debounce/rescan will catch it
       return;
     }
 
-    const accountName = deriveAccountName(filename);
+    const { batches, nextHashes } = buildDeltaBatches(filePath, parsedJson);
+    if (batches.length === 0) {
+      lastSyncedHash.set(filePath, hash);
+      if (nextHashes) lastItemHashes.set(filePath, nextHashes);
+      return;
+    }
+
     const headers = { 'Content-Type': 'application/json' };
     if (INGEST_TOKEN) {
       headers.Authorization = `Bearer ${INGEST_TOKEN}`;
     }
-    const res = await fetch(API_URL, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ accountName, data: parsedJson }),
-    });
 
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      console.error(
-        `[${new Date().toLocaleTimeString()}] Sync error for ${filename} (${res.status}):`,
-        json.message ?? json.error ?? 'Unknown error'
-      );
-      return;
+    let totalRaw = 0;
+    let totalTx = 0;
+    let totalMatches = 0;
+    let totalReview = 0;
+
+    for (let idx = 0; idx < batches.length; idx += 1) {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ accountName, data: batches[idx] }),
+        signal: AbortSignal.timeout(45_000),
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.error(
+          `[${new Date().toLocaleTimeString()}] Sync error for ${filename} batch ${idx + 1}/${batches.length} (${res.status}):`,
+          json.message ?? json.error ?? 'Unknown error'
+        );
+        return;
+      }
+
+      if (json.skipped) {
+        console.log(
+          `[${new Date().toLocaleTimeString()}] Skipped ${accountName} (${json.reason ?? 'filtered'})`
+        );
+        return;
+      }
+
+      totalRaw += json.rawEventsInserted ?? 0;
+      totalTx += json.transactionsCreated ?? 0;
+      totalMatches += json.matchesCreated ?? 0;
+      totalReview += json.needsReviewCount ?? 0;
     }
 
     lastSyncedHash.set(filePath, hash);
+    if (nextHashes) lastItemHashes.set(filePath, nextHashes);
+
+    const batchTag = batches.length > 1 ? ` [${batches.length} batches]` : '';
     console.log(
-      `[${new Date().toLocaleTimeString()}] Synced ${accountName} (${filename}): +${json.rawEventsInserted ?? 0} raw, ${json.transactionsCreated ?? 0} tx, ${json.matchesCreated ?? 0} matched, ${json.needsReviewCount ?? 0} review`
+      `[${new Date().toLocaleTimeString()}] Synced ${accountName} (${filename})${batchTag}: +${totalRaw} raw, ${totalTx} tx, ${totalMatches} matched, ${totalReview} review`
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn(
-      `[${new Date().toLocaleTimeString()}] Waiting for Next.js server at ${API_URL} (${msg})`
+      `[${new Date().toLocaleTimeString()}] Waiting for server at ${API_URL} (${msg})`
     );
   } finally {
     inFlightFiles.delete(filePath);
@@ -189,10 +380,21 @@ async function main() {
     process.exit(1);
   }
 
+  const initialSettings = await fetchLiveSyncSettings();
   console.log(`Watching Flipping Utilities folder: ${dir}`);
   console.log(`Target API: ${API_URL}`);
+  console.log(
+    `Auto-Sync: ${initialSettings.autoSyncEnabled ? 'ON' : 'PAUSED'} · Allowed accounts: ${
+      initialSettings.allowedAccounts.length > 0
+        ? initialSettings.allowedAccounts.join(', ')
+        : 'All'
+    }`
+  );
 
   await scanAll(dir);
+  if (RUN_ONCE) {
+    return;
+  }
 
   const watcher = fs.watch(dir, (_eventType, filename) => {
     if (typeof filename === 'string') {

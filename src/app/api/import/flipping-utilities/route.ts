@@ -11,6 +11,7 @@ import {
   getSupabaseAdmin,
   recomputeFifoForBuckets,
 } from '@/lib/supabase-fifo';
+import { isAccountAllowedForSync, loadFuSyncSettings } from '@/lib/sync-settings';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -121,6 +122,42 @@ export async function POST(req: NextRequest) {
     }
   } catch {
     return NextResponse.json({ error: 'Could not parse uploaded JSON file' }, { status: 400 });
+  }
+
+  // For automated bearer-token watcher syncs, enforce Settings toggle & allowedAccounts (e.g. "r umbl")
+  if (auth.mode === 'bearer') {
+    const syncSettings = await loadFuSyncSettings(supabase);
+    if (!syncSettings.autoSyncEnabled) {
+      return NextResponse.json(
+        {
+          ok: true,
+          skipped: true,
+          reason: 'AUTO_SYNC_PAUSED',
+          accountName,
+          rawEventsInserted: 0,
+          transactionsCreated: 0,
+          matchesCreated: 0,
+          needsReviewCount: 0,
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+    if (!isAccountAllowedForSync(accountName, syncSettings.allowedAccounts)) {
+      return NextResponse.json(
+        {
+          ok: true,
+          skipped: true,
+          reason: 'ACCOUNT_FILTERED',
+          accountName,
+          allowedAccounts: syncSettings.allowedAccounts,
+          rawEventsInserted: 0,
+          transactionsCreated: 0,
+          matchesCreated: 0,
+          needsReviewCount: 0,
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
   }
 
   let parsed;

@@ -6,10 +6,14 @@ const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SENSITIVE_API_PREFIXES = [
   '/api/bookkeeping',
   '/api/import',
+  '/api/settings',
   '/api/ai',
   '/api/suggestions',
   '/api/evidence',
 ];
+
+const PUBLIC_READONLY_EXACT_PATHS = new Set(['/', '/bot']);
+const PUBLIC_READONLY_API_PREFIXES = ['/api/market', '/api/public'];
 
 const encoder = new TextEncoder();
 
@@ -31,6 +35,23 @@ export function isUnauthenticatedLocalAllowed(): boolean {
 
 export function isSensitiveApiPath(pathname: string): boolean {
   return SENSITIVE_API_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
+/**
+ * Returns true for unauthenticated read-only market/brief routes:
+ * GET/HEAD/OPTIONS on `/`, `/bot`, `/api/market/**`, and `/api/public/**`.
+ * Never includes private ledger, settings, import, AI, or evidence endpoints.
+ */
+export function isPublicReadOnlyRoute(pathname: string, method = 'GET'): boolean {
+  if (!SAFE_HTTP_METHODS.has(method.toUpperCase())) {
+    return false;
+  }
+  if (PUBLIC_READONLY_EXACT_PATHS.has(pathname) || pathname.startsWith('/bot/')) {
+    return true;
+  }
+  return PUBLIC_READONLY_API_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
 }

@@ -11,12 +11,13 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
+import { OsrsItemIcon } from '@/components/OsrsItemIcon';
 import {
   evaluateArbitrageRecipes,
   type ArbitrageCategory,
   type EvaluatedArbitrageOpportunity,
 } from '@/lib/arbitrage';
-import { formatGp, formatSignedGp, getWikiIconUrl } from '@/lib/ge-math';
+import { formatGp, formatSignedGp } from '@/lib/ge-math';
 import type { MarketItem } from '@/lib/types';
 
 export interface ArbitragePanelProps {
@@ -60,19 +61,7 @@ function CategoryBadge({ category }: { category: ArbitrageCategory }) {
 }
 
 function LegIcon({ icon, name }: { icon: string; name: string }) {
-  return (
-    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)]">
-      <img
-        src={getWikiIconUrl(icon)}
-        alt={name}
-        loading="lazy"
-        className="h-4 w-4 object-contain"
-        onError={(e) => {
-          (e.currentTarget as HTMLImageElement).style.display = 'none';
-        }}
-      />
-    </span>
-  );
+  return <OsrsItemIcon icon={icon} name={name} size={16} framed />;
 }
 
 export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitragePanelProps) {
@@ -331,6 +320,12 @@ export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitrageP
                             ) : (
                               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
                             )}
+                            <OsrsItemIcon
+                              icon={opp.outputs[0]?.icon ?? opp.inputs[0]?.icon}
+                              name={opp.outputs[0]?.name ?? opp.recipe.name}
+                              size={18}
+                              framed
+                            />
                             <CategoryBadge category={opp.recipe.category} />
                             <span className="font-semibold text-[var(--accent)]">
                               {opp.recipe.name}
