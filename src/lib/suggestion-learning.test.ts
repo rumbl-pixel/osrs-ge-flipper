@@ -385,3 +385,84 @@ test('getEnrichedSuggestions degrades gracefully without Supabase and respects f
   assert.equal(result.telemetry.wikiCandles1hAnalyzed, 12);
   assert.equal(result.telemetry.wikiCandles6hAnalyzed, 12);
 });
+
+test('loadPersonalFlipHistoryFromSupabase and loadPriceSnapshotsFromSupabase paginate beyond 1,000 rows', async () => {
+  const { loadPersonalFlipHistoryFromSupabase, loadPriceSnapshotsFromSupabase } = await import(
+    './suggestion-learning.ts'
+  );
+
+  const makeMatchRow = (idx: number) => ({
+    id: `m-${idx}`,
+    item_id: 4151,
+    item_name: 'Abyssal whip',
+    quantity: 1,
+    buy_cost_total: 1_500_000,
+    sell_net_total: 1_550_000,
+    net_profit: 50_000,
+    status: 'matched',
+    opened_at: '2026-11-28T00:00:00Z',
+    closed_at: '2026-11-28T01:00:00Z',
+  });
+  const totalMatches = Array.from({ length: 1250 }, (_, i) => makeMatchRow(i));
+
+  const totalSnapshots = Array.from({ length: 1150 }, (_, i) => ({
+    captured_at: `2026-11-28T00:00:00Z`,
+    item_id: 4151,
+    latest_high: 1_560_000 + (i % 10),
+    latest_low: 1_500_000,
+    avg_high_5m: 1_560_000,
+    avg_low_5m: 1_500_000,
+    avg_high_1h: 1_560_000,
+    avg_low_1h: 1_500_000,
+  }));
+
+  const matchRanges: Array<[number, number]> = [];
+  const snapRanges: Array<[number, number]> = [];
+
+  const mockSupabase = {
+    from: (table: string) => ({
+      select: () => ({
+        in: () => ({
+          order: () => ({
+            order: () => ({
+              range: async (from: number, to: number) => {
+                matchRanges.push([from, to]);
+                return { data: totalMatches.slice(from, to + 1), error: null };
+              },
+            }),
+          }),
+          gte: () => ({
+            order: () => ({
+              order: () => ({
+                range: async (from: number, to: number) => {
+                  snapRanges.push([from, to]);
+                  return { data: totalSnapshots.slice(from, to + 1), error: null };
+                },
+              }),
+            }),
+          }),
+        }),
+      }),
+    }),
+  };
+
+  const personal = await loadPersonalFlipHistoryFromSupabase(
+    mockSupabase as unknown as Parameters<typeof loadPersonalFlipHistoryFromSupabase>[0]
+  );
+  assert.equal(personal.totalMatchesAnalyzed, 1250);
+  assert.deepEqual(matchRanges, [
+    [0, 999],
+    [1000, 1999],
+  ]);
+
+  const snaps = await loadPriceSnapshotsFromSupabase(
+    mockSupabase as unknown as Parameters<typeof loadPriceSnapshotsFromSupabase>[0],
+    [4151]
+  );
+  assert.equal(snaps.tableAvailable, true);
+  assert.equal(snaps.totalRows, 1150);
+  assert.deepEqual(snapRanges, [
+    [0, 999],
+    [1000, 1999],
+  ]);
+});

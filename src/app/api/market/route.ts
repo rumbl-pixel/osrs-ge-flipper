@@ -11,7 +11,13 @@ export async function GET() {
       },
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to fetch market snapshot';
-    return NextResponse.json({ error: message }, { status: 502 });
+    console.error(
+      'GET /api/market failed:',
+      err instanceof Error ? err.message : String(err)
+    );
+    return NextResponse.json(
+      { error: 'Failed to fetch live OSRS market snapshot' },
+      { status: 502 }
+    );
   }
 }

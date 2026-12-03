@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Database, KeyRound, RefreshCw, Sparkles } from 'lucide-react';
 import { FormattedNumberInput } from '@/components/FormattedNumberInput';
 import type { AiSuggestResponseWithTelemetry } from '@/lib/ai-advisor';
@@ -14,6 +14,8 @@ import type {
 
 interface AiAdvisorPanelProps {
   membersFilter: MembersFilter;
+  ignoredIds?: ReadonlySet<number>;
+  sharedTelemetry?: LearningTelemetry | null;
   onSelectItemId: (itemId: number) => void;
 }
 
@@ -45,7 +47,12 @@ const CONFIDENCE_STYLES = {
   Speculative: 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]',
 } as const;
 
-export function AiAdvisorPanel({ membersFilter, onSelectItemId }: AiAdvisorPanelProps) {
+export function AiAdvisorPanel({
+  membersFilter,
+  ignoredIds,
+  sharedTelemetry,
+  onSelectItemId,
+}: AiAdvisorPanelProps) {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [modelName, setModelName] = useState<string>('gemini-3.8-flash');
 
@@ -57,6 +64,7 @@ export function AiAdvisorPanel({ membersFilter, onSelectItemId }: AiAdvisorPanel
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AiSuggestResponseWithTelemetry | null>(null);
   const [feedTelemetry, setFeedTelemetry] = useState<LearningTelemetry | null>(null);
+  const suggestAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,24 +84,30 @@ export function AiAdvisorPanel({ membersFilter, onSelectItemId }: AiAdvisorPanel
         if (!controller.signal.aborted) setConfigured(false);
       });
 
-    const params = new URLSearchParams({ members: membersFilter, limit: '5' });
-    fetch(`/api/suggestions/enriched?${params.toString()}`, { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const text = await res.text();
-        return text ? (JSON.parse(text) as EnrichedSuggestionsResponse) : null;
-      })
-      .then((data) => {
-        if (!controller.signal.aborted && data?.telemetry) {
-          setFeedTelemetry(data.telemetry);
-        }
-      })
-      .catch(() => {
-        // Telemetry strip degrades gracefully
-      });
+    // Only fetch enriched telemetry if parent (NextSuggestionCard) is not already sharing it
+    if (sharedTelemetry === undefined) {
+      const params = new URLSearchParams({ members: membersFilter, limit: '25' });
+      fetch(`/api/suggestions/enriched?${params.toString()}`, { signal: controller.signal })
+        .then(async (res) => {
+          if (!res.ok) return null;
+          const text = await res.text();
+          return text ? (JSON.parse(text) as EnrichedSuggestionsResponse) : null;
+        })
+        .then((data) => {
+          if (!controller.signal.aborted && data?.telemetry) {
+            setFeedTelemetry(data.telemetry);
+          }
+        })
+        .catch(() => {
+          // Telemetry strip degrades gracefully
+        });
+    }
 
-    return () => controller.abort();
-  }, [membersFilter]);
+    return () => {
+      controller.abort();
+      suggestAbortRef.current?.abort();
+    };
+  }, [membersFilter, sharedTelemetry]);
 
   const trimmedCash = cashStackInput.replace(/,/g, '').trim();
   const parsedCashStack = trimmedCash === '' ? Number.NaN : Number(trimmedCash);
@@ -103,13 +117,26 @@ export function AiAdvisorPanel({ membersFilter, onSelectItemId }: AiAdvisorPanel
     Number.isFinite(parsedCashStack) &&
     Number.isSafeInteger(flooredCashStack) &&
     flooredCashStack >= 1_000;
-  const activeTelemetry = result?.telemetry ?? feedTelemetry;
+  const activeTelemetry = result?.telemetry ?? sharedTelemetry ?? feedTelemetry;
+
+  const { visibleSuggestions, ignoredSuggestionCount } = useMemo(() => {
+    const all = result?.suggestions ?? [];
+    if (!ignoredIds || ignoredIds.size === 0) {
+      return { visibleSuggestions: all, ignoredSuggestionCount: 0 };
+    }
+    const kept = all.filter((s) => !ignoredIds.has(s.itemId));
+    return { visibleSuggestions: kept, ignoredSuggestionCount: all.length - kept.length };
+  }, [result, ignoredIds]);
 
   const handleSuggest = async (forceRefresh = false) => {
     if (!isCashValid) {
       setError('Enter a valid cash stack of at least 1,000 GP.');
       return;
     }
+
+    suggestAbortRef.current?.abort();
+    const controller = new AbortController();
+    suggestAbortRef.current = controller;
 
     setLoading(true);
     setError(null);
@@ -124,8 +151,10 @@ export function AiAdvisorPanel({ membersFilter, onSelectItemId }: AiAdvisorPanel
           members: membersFilter,
           forceRefresh,
         }),
+        signal: controller.signal,
       });
       const rawText = await res.text();
+      if (controller.signal.aborted) return;
       let json: (AiSuggestResponseWithTelemetry & { error?: string; message?: string }) | null =
         null;
       try {
@@ -149,9 +178,12 @@ export function AiAdvisorPanel({ membersFilter, onSelectItemId }: AiAdvisorPanel
         setFeedTelemetry(json.telemetry);
       }
     } catch (err) {
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
       setError(err instanceof Error ? err.message : 'Failed to generate AI flip suggestions');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   };
 
@@ -369,8 +401,15 @@ export function AiAdvisorPanel({ membersFilter, onSelectItemId }: AiAdvisorPanel
                 {result.marketPulse}
               </div>
 
+              {ignoredSuggestionCount > 0 && (
+                <div className="text-[11px] text-[var(--muted)]">
+                  {ignoredSuggestionCount} suggestion{ignoredSuggestionCount === 1 ? '' : 's'} hidden
+                  by your Personal Gear Ignore List.
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {result.suggestions.map((s) => (
+                {visibleSuggestions.map((s) => (
                   <button
                     key={s.itemId}
                     type="button"

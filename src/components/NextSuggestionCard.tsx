@@ -32,8 +32,16 @@ export interface NextSuggestionCardProps {
   cashStackCap: number | null;
   membersFilter: MembersFilter;
   activeItemId: number | null;
+  ignoredIds?: ReadonlySet<number>;
+  onTelemetryChange?: (telemetry: LearningTelemetry | null) => void;
   onSelectItem: (item: MarketItem) => void;
 }
+
+const CLIENT_ENRICHED_TTL_MS = 2 * 60 * 1000;
+const clientEnrichedCache = new Map<
+  string,
+  { expiresAt: number; data: EnrichedSuggestionsResponse }
+>();
 
 interface DisplaySuggestion {
   item: MarketItem;
@@ -155,6 +163,8 @@ export function NextSuggestionCard({
   cashStackCap,
   membersFilter,
   activeItemId,
+  ignoredIds,
+  onTelemetryChange,
   onSelectItem,
 }: NextSuggestionCardProps) {
   const [skippedIds, setSkippedIds] = useState<Set<number>>(() => new Set());
@@ -167,14 +177,33 @@ export function NextSuggestionCard({
   const [enrichError, setEnrichError] = useState<string | null>(null);
 
   const fetchControllerRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onTelemetryChangeRef = useRef(onTelemetryChange);
+  onTelemetryChangeRef.current = onTelemetryChange;
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const fetchEnriched = useCallback(
     async (opts?: { forceRefresh?: boolean }) => {
+      const isManualRefresh = Boolean(opts?.forceRefresh);
+      const cacheKey = `${cashStackCap ?? 'any'}|${membersFilter}`;
+      if (!isManualRefresh) {
+        const cached = clientEnrichedCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+          setEnrichedData(cached.data);
+          onTelemetryChangeRef.current?.(cached.data.telemetry ?? null);
+          return;
+        }
+      }
+
       fetchControllerRef.current?.abort();
       const controller = new AbortController();
       fetchControllerRef.current = controller;
 
-      const isManualRefresh = Boolean(opts?.forceRefresh);
       if (isManualRefresh) {
         setRefreshing(true);
       } else {
@@ -215,7 +244,12 @@ export function NextSuggestionCard({
         const rawText = await res.text();
         const json = rawText ? (JSON.parse(rawText) as EnrichedSuggestionsResponse) : null;
         if (!controller.signal.aborted && json && Array.isArray(json.suggestions)) {
+          clientEnrichedCache.set(cacheKey, {
+            expiresAt: Date.now() + CLIENT_ENRICHED_TTL_MS,
+            data: json,
+          });
           setEnrichedData(json);
+          onTelemetryChangeRef.current?.(json.telemetry ?? null);
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -245,14 +279,17 @@ export function NextSuggestionCard({
         cashStackCap,
         members: membersFilter,
         skippedIds,
+        ignoredIds,
         limit: 25,
       }),
-    [items, cashStackCap, membersFilter, skippedIds]
+    [items, cashStackCap, membersFilter, skippedIds, ignoredIds]
   );
 
   const suggestions = useMemo<DisplaySuggestion[]>(() => {
     if (enrichedData && enrichedData.suggestions.length > 0) {
-      const active = enrichedData.suggestions.filter((s) => !skippedIds.has(s.item.id));
+      const active = enrichedData.suggestions.filter(
+        (s) => !skippedIds.has(s.item.id) && !ignoredIds?.has(s.item.id)
+      );
       if (active.length > 0) {
         return active.map((s) => ({
           item: s.item,
@@ -279,7 +316,7 @@ export function NextSuggestionCard({
       tag: s.tag,
       enriched: null,
     }));
-  }, [enrichedData, localFallback, skippedIds]);
+  }, [enrichedData, localFallback, skippedIds, ignoredIds]);
 
   useEffect(() => {
     setIndex(0);
@@ -304,7 +341,8 @@ export function NextSuggestionCard({
     try {
       await navigator.clipboard.writeText(String(value));
       setCopiedKey(key);
-      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1200);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1200);
     } catch {
       // Ignore clipboard failures
     }

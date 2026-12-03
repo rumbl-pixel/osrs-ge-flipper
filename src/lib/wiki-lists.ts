@@ -146,6 +146,7 @@ export interface BuildNextSuggestionsOptions {
   cashStackCap?: number | null;
   members?: MembersFilter;
   skippedIds?: ReadonlySet<number>;
+  ignoredIds?: ReadonlySet<number>;
   limit?: number;
 }
 
@@ -187,6 +188,7 @@ export function buildNextSuggestions(
       : null;
   const members: MembersFilter = opts?.members ?? 'all';
   const skippedIds = opts?.skippedIds;
+  const ignoredIds = opts?.ignoredIds;
   const limit = opts?.limit ?? 25;
 
   if (limit <= 0) return [];
@@ -194,7 +196,7 @@ export function buildNextSuggestions(
   const ranked: Array<{ entry: NextSuggestionItem; rank: number }> = [];
 
   for (const rawItem of items) {
-    if (skippedIds?.has(rawItem.id)) continue;
+    if (skippedIds?.has(rawItem.id) || ignoredIds?.has(rawItem.id)) continue;
     if (rawItem.buyPrice <= 0 || rawItem.sellPrice <= 0) continue;
 
     // Correct exact GE tax for any of the 47 exempt item IDs if snapshot taxed them

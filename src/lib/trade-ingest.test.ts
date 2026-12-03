@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeTradePayload, verifyBearerToken } from './trade-ingest.ts';
 import { matchTransactionsFifo, type EngineTransaction } from './bookkeeping-engine.ts';
-import { fetchAllPages } from './supabase-fifo.ts';
+import { fetchAllPages, fetchAllPagesWithMeta, recomputeFifoForBuckets } from './supabase-fifo.ts';
 
 const TS_2026_BASE = Date.parse('2026-11-28T06:40:00.123Z');
 
@@ -559,4 +559,105 @@ test('fetchAllPages paginates past PostgREST 1,000-row cap cleanly and propagate
     () => fetchAllPages(async () => ({ data: null, error: { message: 'boom' } }), 1000),
     /boom/
   );
+});
+
+test('trade-ingest rejects >32-bit itemId, strips unknown raw_payload keys, and accepts case-insensitive bearer', () => {
+  assert.equal(verifyBearerToken('bearer my-secret-token', 'my-secret-token'), true);
+  assert.equal(verifyBearerToken('BEARER   my-secret-token ', 'my-secret-token'), true);
+
+  const overflowMobile = normalizeTradePayload({
+    source: 'mobile_manual',
+    clientRequestId: 'req-12345678',
+    side: 'buy',
+    itemId: 2_147_483_648,
+    itemName: 'Overflow',
+    quantity: 1,
+    unitPrice: 100,
+  });
+  assert.equal(overflowMobile.kind, 'error');
+
+  const overflowGt = normalizeTradePayload({
+    source: 'geterminal',
+    slot: 0,
+    itemId: 3_000_000_000,
+    itemName: 'Overflow',
+    state: 'BOUGHT',
+    price: 100,
+    filledQty: 1,
+    spent: 100,
+    timestamp: TS_2026_BASE,
+  });
+  assert.equal(overflowGt.kind, 'error');
+
+  const overflowEl = normalizeTradePayload({
+    date: '2026-11-27',
+    time: '20:00:00',
+    state: 'BOUGHT',
+    slot: 0,
+    item: 2_147_483_648,
+    qty: 1,
+    worth: 100,
+    offer: 100,
+    itemName: 'Overflow',
+    tax: 0,
+  });
+  assert.equal(overflowEl.kind, 'error');
+
+  const withExtraJunk = normalizeTradePayload({
+    source: 'geterminal',
+    slot: 0,
+    itemId: 4151,
+    itemName: 'Abyssal whip',
+    state: 'BOUGHT',
+    price: 1_500_000,
+    filledQty: 1,
+    spent: 1_500_000,
+    timestamp: TS_2026_BASE,
+    hugeUnwantedBlob: 'x'.repeat(10_000),
+  });
+  assert.equal(withExtraJunk.kind, 'row');
+  if (withExtraJunk.kind === 'row') {
+    assert.equal('hugeUnwantedBlob' in withExtraJunk.row.raw_payload, false);
+  }
+});
+
+test('fetchAllPagesWithMeta enforces maxPages ceiling and recomputeFifoForBuckets invokes atomic RPC', async () => {
+  const res = await fetchAllPagesWithMeta<number>(
+    async (from, to) => ({
+      data: Array.from({ length: to - from + 1 }, (_, i) => from + i),
+      error: null,
+    }),
+    { pageSize: 100, maxPages: 3 }
+  );
+  assert.equal(res.rows.length, 300);
+  assert.equal(res.truncated, true);
+
+  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const fakeSupabase = {
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args });
+      return {
+        data: {
+          matchesCreated: 2,
+          needsReviewCount: 1,
+          realizedProfit: 50_000,
+          totalTaxPaid: 2_000,
+        },
+        error: null,
+      };
+    },
+  };
+
+  const summary = await recomputeFifoForBuckets(
+    fakeSupabase as unknown as Parameters<typeof recomputeFifoForBuckets>[0],
+    [
+      { accountName: 'Main', itemId: 4151 },
+      { accountName: 'Main', itemId: 4151 }, // deduped bucket
+    ]
+  );
+  assert.equal(rpcCalls.length, 1);
+  assert.equal(rpcCalls[0].fn, 'recompute_fifo_bucket');
+  assert.deepEqual(rpcCalls[0].args, { p_account_name: 'Main', p_item_id: 4151 });
+  assert.equal(summary.matchesCreated, 2);
+  assert.equal(summary.realizedProfit, 50_000);
 });

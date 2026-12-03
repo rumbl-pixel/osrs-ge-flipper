@@ -4,9 +4,36 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+function loadEnvLocalIfPresent() {
+  const envPath = path.join(process.cwd(), '.env.local');
+  if (!fs.existsSync(envPath)) return;
+
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (key && !(key in process.env)) {
+      process.env[key] = val;
+    }
+  }
+}
+
+loadEnvLocalIfPresent();
+
 const API_URL =
   process.env.SYNC_API_URL?.trim() ||
   'http://localhost:3000/api/import/flipping-utilities';
+const INGEST_TOKEN = process.env.TRADES_INGEST_TOKEN?.trim() || '';
 const DEBOUNCE_MS = 2_000;
 const FALLBACK_RESCAN_MS = 15_000;
 
@@ -91,9 +118,13 @@ async function syncFile(filePath, filename) {
     }
 
     const accountName = deriveAccountName(filename);
+    const headers = { 'Content-Type': 'application/json' };
+    if (INGEST_TOKEN) {
+      headers.Authorization = `Bearer ${INGEST_TOKEN}`;
+    }
     const res = await fetch(API_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ accountName, data: parsedJson }),
     });
 

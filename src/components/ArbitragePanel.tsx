@@ -21,6 +21,7 @@ import type { MarketItem } from '@/lib/types';
 
 export interface ArbitragePanelProps {
   items: MarketItem[];
+  ignoredIds?: ReadonlySet<number>;
   onSelectItemId: (id: number) => void;
 }
 
@@ -74,13 +75,31 @@ function LegIcon({ icon, name }: { icon: string; name: string }) {
   );
 }
 
-export function ArbitragePanel({ items, onSelectItemId }: ArbitragePanelProps) {
+export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitragePanelProps) {
   const [category, setCategory] = useState<CategoryFilter>('all');
   const [search, setSearch] = useState('');
   const [profitableOnly, setProfitableOnly] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
-  const evaluated = useMemo(() => evaluateArbitrageRecipes(items), [items]);
+  const allEvaluated = useMemo(() => evaluateArbitrageRecipes(items), [items]);
+  const { evaluated, hiddenByIgnoreCount } = useMemo(() => {
+    if (!ignoredIds || ignoredIds.size === 0) {
+      return { evaluated: allEvaluated, hiddenByIgnoreCount: 0 };
+    }
+    const kept: EvaluatedArbitrageOpportunity[] = [];
+    let hidden = 0;
+    for (const opp of allEvaluated) {
+      const touchesIgnored =
+        opp.inputs.some((leg) => ignoredIds.has(leg.itemId)) ||
+        opp.outputs.some((leg) => ignoredIds.has(leg.itemId));
+      if (touchesIgnored) {
+        hidden += 1;
+      } else {
+        kept.push(opp);
+      }
+    }
+    return { evaluated: kept, hiddenByIgnoreCount: hidden };
+  }, [allEvaluated, ignoredIds]);
 
   const counts = useMemo(() => {
     const map: Record<CategoryFilter, number> = {
@@ -212,6 +231,11 @@ export function ArbitragePanel({ items, onSelectItemId }: ArbitragePanelProps) {
           </div>
 
           <div className="flex items-center gap-2 text-xs tabular-nums">
+            {hiddenByIgnoreCount > 0 && (
+              <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-[11px] text-[var(--muted)]">
+                {hiddenByIgnoreCount} ignored
+              </span>
+            )}
             <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2 py-1 text-[var(--muted)]">
               <strong className="text-[var(--green)]">{profitableCount}</strong> / {evaluated.length}{' '}
               profitable
@@ -231,7 +255,7 @@ export function ArbitragePanel({ items, onSelectItemId }: ArbitragePanelProps) {
                   onClick={() => setCategory(tab.id)}
                   className={`rounded-[var(--radius-btn)] border px-2.5 py-1 text-xs font-semibold transition ${
                     active
-                      ? 'border-[var(--gold)] bg-[var(--gold)]/15 text-[var(--gold)]'
+                      ? 'border-[var(--gold)] bg-[var(--gold-bg)] text-[var(--gold)]'
                       : 'border-[var(--border)] bg-[var(--subtle)] text-[var(--muted)] hover:text-[var(--accent)]'
                   }`}
                 >
@@ -259,7 +283,7 @@ export function ArbitragePanel({ items, onSelectItemId }: ArbitragePanelProps) {
               onClick={() => setProfitableOnly((v) => !v)}
               className={`rounded-[var(--radius-btn)] border px-2.5 py-1 text-xs font-semibold transition ${
                 profitableOnly
-                  ? 'border-[var(--green)] bg-[var(--green)]/15 text-[var(--green)]'
+                  ? 'border-[var(--green-border)] bg-[var(--green-bg)] text-[var(--green)]'
                   : 'border-[var(--border)] bg-[var(--subtle)] text-[var(--muted)] hover:text-[var(--accent)]'
               }`}
             >

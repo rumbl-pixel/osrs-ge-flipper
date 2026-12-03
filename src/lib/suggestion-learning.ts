@@ -1184,6 +1184,10 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
+const LEARNING_PAGE_SIZE = 1000;
+const LEARNING_MAX_PAGES = 5; // up to 5,000 rows, paginated past PostgREST's 1,000-row cap
+const SNAPSHOT_WIKI_TIMEOUT_MS = 12_000;
+
 export async function loadPersonalFlipHistoryFromSupabase(
   supabase: SupabaseClient | null
 ): Promise<PersonalLearningProfile> {
@@ -1192,20 +1196,35 @@ export async function loadPersonalFlipHistoryFromSupabase(
   }
 
   try {
-    const { data, error } = await supabase
-      .from('trade_matches')
-      .select(
-        'item_id, item_name, quantity, buy_cost_total, sell_net_total, net_profit, status, opened_at, closed_at'
-      )
-      .in('status', ['matched', 'confirmed'])
-      .order('closed_at', { ascending: false })
-      .limit(2000);
+    const allRows: TradeMatchLearningRow[] = [];
+    for (let page = 0; page < LEARNING_MAX_PAGES; page += 1) {
+      const from = page * LEARNING_PAGE_SIZE;
+      const to = from + LEARNING_PAGE_SIZE - 1;
+      const { data, error } = await supabase
+        .from('trade_matches')
+        .select(
+          'id, item_id, item_name, quantity, buy_cost_total, sell_net_total, net_profit, status, opened_at, closed_at'
+        )
+        .in('status', ['matched', 'confirmed'])
+        .order('closed_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to);
 
-    if (error || !Array.isArray(data)) {
-      return aggregatePersonalFlipHistory([]);
+      if (error || !Array.isArray(data)) {
+        if (allRows.length === 0) {
+          return aggregatePersonalFlipHistory([]);
+        }
+        break;
+      }
+
+      const batch = data as TradeMatchLearningRow[];
+      allRows.push(...batch);
+      if (batch.length < LEARNING_PAGE_SIZE) {
+        break;
+      }
     }
 
-    return aggregatePersonalFlipHistory(data as TradeMatchLearningRow[]);
+    return aggregatePersonalFlipHistory(allRows);
   } catch {
     return aggregatePersonalFlipHistory([]);
   }
@@ -1226,28 +1245,43 @@ export async function loadPriceSnapshotsFromSupabase(
 
   try {
     const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const { data, error } = await supabase
-      .from('price_snapshots')
-      .select(
-        'captured_at, item_id, latest_high, latest_low, avg_high_5m, avg_low_5m, avg_high_1h, avg_low_1h'
-      )
-      .in('item_id', [...itemIds])
-      .gte('captured_at', since7d)
-      .order('captured_at', { ascending: false })
-      .limit(2500);
+    const allRows: PriceSnapshotLearningRow[] = [];
 
-    if (error) {
-      return { rowsByItem, totalRows: 0, tableAvailable: false };
+    for (let page = 0; page < LEARNING_MAX_PAGES; page += 1) {
+      const from = page * LEARNING_PAGE_SIZE;
+      const to = from + LEARNING_PAGE_SIZE - 1;
+      const { data, error } = await supabase
+        .from('price_snapshots')
+        .select(
+          'captured_at, item_id, latest_high, latest_low, avg_high_5m, avg_low_5m, avg_high_1h, avg_low_1h'
+        )
+        .in('item_id', [...itemIds])
+        .gte('captured_at', since7d)
+        .order('captured_at', { ascending: false })
+        .order('item_id', { ascending: true })
+        .range(from, to);
+
+      if (error) {
+        if (allRows.length === 0) {
+          return { rowsByItem, totalRows: 0, tableAvailable: false };
+        }
+        break;
+      }
+
+      const batch = (data ?? []) as PriceSnapshotLearningRow[];
+      allRows.push(...batch);
+      if (batch.length < LEARNING_PAGE_SIZE) {
+        break;
+      }
     }
 
-    const rows = (data ?? []) as PriceSnapshotLearningRow[];
-    for (const row of rows) {
+    for (const row of allRows) {
       const list = rowsByItem.get(row.item_id) ?? [];
       list.push(row);
       rowsByItem.set(row.item_id, list);
     }
 
-    return { rowsByItem, totalRows: rows.length, tableAvailable: true };
+    return { rowsByItem, totalRows: allRows.length, tableAvailable: true };
   } catch {
     return { rowsByItem, totalRows: 0, tableAvailable: false };
   }
@@ -1507,6 +1541,7 @@ export async function captureWikiPriceSnapshotToSupabase(
         'User-Agent': WIKI_USER_AGENT,
         Accept: 'application/json',
       },
+      signal: AbortSignal.timeout(SNAPSHOT_WIKI_TIMEOUT_MS),
       cache: 'no-store',
     });
     if (!res.ok) {

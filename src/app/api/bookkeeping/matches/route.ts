@@ -1,5 +1,5 @@
-import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceSensitiveRouteAuth } from '@/lib/auth';
 import {
   buildBookkeepingMatchesResponse,
   createEmptyAccountSummary,
@@ -7,15 +7,13 @@ import {
   type LedgerMatchItem,
   type LedgerOpenBuyItem,
 } from '@/lib/ledger-summary';
+import {
+  fetchAllPagesWithMeta,
+  getSupabaseAdmin,
+  POSTGREST_PAGE_SIZE,
+} from '@/lib/supabase-fifo';
 
 export const runtime = 'nodejs';
-
-function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !key) return null;
-  return createClient(url, key, { auth: { persistSession: false } });
-}
 
 interface RawDbMatchRow {
   id: string;
@@ -49,13 +47,23 @@ interface RawDbOpenBuyRow {
   occurred_at: string;
 }
 
-const PAGE_SIZE = 1000;
-const MAX_ROWS = 10_000;
+const MAX_PAGES = 10; // 10 * 1,000 = 10,000 rows per collection
 const VALID_STATUS_FILTERS = new Set(['all', 'matched', 'confirmed', 'needs_review', 'ignored']);
 
 export async function GET(req: NextRequest) {
+  const auth = await enforceSensitiveRouteAuth({ method: req.method, headers: req.headers });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.error, message: auth.message },
+      { status: auth.status, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
   const accountParam = req.nextUrl.searchParams.get('account')?.trim();
   const requestedAccount = accountParam && accountParam !== 'all' ? accountParam : 'all';
+
+  const scopeParam = req.nextUrl.searchParams.get('scope')?.trim().toLowerCase();
+  const filterAccountInDb = requestedAccount !== 'all' && scopeParam === 'account';
 
   const statusParam = req.nextUrl.searchParams.get('status')?.trim().toLowerCase();
   if (statusParam && !VALID_STATUS_FILTERS.has(statusParam)) {
@@ -71,7 +79,7 @@ export async function GET(req: NextRequest) {
     const emptyTotal = createEmptyAccountSummary('ALL');
     const emptySelected =
       requestedAccount === 'all' ? emptyTotal : createEmptyAccountSummary(requestedAccount);
-    const payload: BookkeepingMatchesResponse = {
+    const payload: BookkeepingMatchesResponse & { truncated: boolean } = {
       configured: false,
       selectedAccount: requestedAccount,
       accounts: [],
@@ -81,52 +89,54 @@ export async function GET(req: NextRequest) {
       needsReview: [],
       completedMatches: [],
       openBuys: [],
+      truncated: false,
     };
-    return NextResponse.json(payload);
+    return NextResponse.json(payload, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   }
 
   try {
-    const fetchAllMatches = async (): Promise<RawDbMatchRow[]> => {
-      const rows: RawDbMatchRow[] = [];
-      for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
-        const { data, error } = await supabase
-          .from('trade_matches')
-          .select(
-            'id, account_name, item_id, item_name, buy_transaction_id, sell_transaction_id, quantity, buy_cost_total, sell_gross_total, tax_total, sell_net_total, net_profit, status, review_reason, opened_at, closed_at, resolved_at'
-          )
-          .order('closed_at', { ascending: false })
-          .range(offset, offset + PAGE_SIZE - 1);
-        if (error) throw new Error(error.message);
-        const batch = (data ?? []) as RawDbMatchRow[];
-        rows.push(...batch);
-        if (batch.length < PAGE_SIZE) break;
-      }
-      return rows;
-    };
+    const [matchesRes, openBuysRes] = await Promise.all([
+      fetchAllPagesWithMeta<RawDbMatchRow>(
+        (from, to) => {
+          let query = supabase
+            .from('trade_matches')
+            .select(
+              'id, account_name, item_id, item_name, buy_transaction_id, sell_transaction_id, quantity, buy_cost_total, sell_gross_total, tax_total, sell_net_total, net_profit, status, review_reason, opened_at, closed_at, resolved_at'
+            );
+          if (filterAccountInDb) {
+            query = query.eq('account_name', requestedAccount);
+          }
+          return query
+            .order('closed_at', { ascending: false })
+            .order('id', { ascending: false })
+            .range(from, to);
+        },
+        { pageSize: POSTGREST_PAGE_SIZE, maxPages: MAX_PAGES }
+      ),
+      fetchAllPagesWithMeta<RawDbOpenBuyRow>(
+        (from, to) => {
+          let query = supabase
+            .from('transactions')
+            .select(
+              'id, account_name, item_id, item_name, quantity, remaining_qty, unit_price, net_total, occurred_at'
+            )
+            .eq('side', 'buy')
+            .gt('remaining_qty', 0);
+          if (filterAccountInDb) {
+            query = query.eq('account_name', requestedAccount);
+          }
+          return query
+            .order('occurred_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to);
+        },
+        { pageSize: POSTGREST_PAGE_SIZE, maxPages: MAX_PAGES }
+      ),
+    ]);
 
-    const fetchAllOpenBuys = async (): Promise<RawDbOpenBuyRow[]> => {
-      const rows: RawDbOpenBuyRow[] = [];
-      for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
-        const { data, error } = await supabase
-          .from('transactions')
-          .select(
-            'id, account_name, item_id, item_name, quantity, remaining_qty, unit_price, net_total, occurred_at'
-          )
-          .eq('side', 'buy')
-          .gt('remaining_qty', 0)
-          .order('occurred_at', { ascending: true })
-          .range(offset, offset + PAGE_SIZE - 1);
-        if (error) throw new Error(error.message);
-        const batch = (data ?? []) as RawDbOpenBuyRow[];
-        rows.push(...batch);
-        if (batch.length < PAGE_SIZE) break;
-      }
-      return rows;
-    };
-
-    const [rawMatches, rawOpenBuys] = await Promise.all([fetchAllMatches(), fetchAllOpenBuys()]);
-
-    const allMatches: LedgerMatchItem[] = rawMatches.map((row) => ({
+    const allMatches: LedgerMatchItem[] = matchesRes.rows.map((row) => ({
       id: row.id,
       accountName: row.account_name,
       itemId: row.item_id,
@@ -146,7 +156,7 @@ export async function GET(req: NextRequest) {
       resolvedAt: row.resolved_at,
     }));
 
-    const allOpenBuys: LedgerOpenBuyItem[] = rawOpenBuys.map((row) => ({
+    const allOpenBuys: LedgerOpenBuyItem[] = openBuysRes.rows.map((row) => ({
       id: row.id,
       accountName: row.account_name,
       itemId: row.item_id,
@@ -171,12 +181,20 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    return NextResponse.json(response);
+    const truncated = matchesRes.truncated || openBuysRes.truncated;
+
+    return NextResponse.json(
+      { ...response, truncated },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (err) {
     console.error(
       'GET /api/bookkeeping/matches failed:',
       err instanceof Error ? err.message : String(err)
     );
-    return NextResponse.json({ error: 'Failed to load bookkeeping matches' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to load bookkeeping matches' },
+      { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+    );
   }
 }

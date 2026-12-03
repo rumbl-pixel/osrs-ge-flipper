@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, Maximize2, Send, Share2, Star } from 'lucide-react';
+import { Check, Copy, ExternalLink, Maximize2, Send, Share2, Star, X } from 'lucide-react';
 import { FormattedNumberInput } from '@/components/FormattedNumberInput';
 import { calculateGeTax } from '@/config/ge-tax-rules';
 import {
@@ -62,11 +62,21 @@ export function LiveDeskPanel({
   const [qtyInput, setQtyInput] = useState<string>('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
-  const [bridgeStatus, setBridgeStatus] = useState<'idle' | 'sending' | 'sent' | 'offline'>('idle');
+  const [bridgeStatus, setBridgeStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [bridgeError, setBridgeError] = useState<string | null>(null);
+  const [bridgeErrorCode, setBridgeErrorCode] = useState<number | null>(null);
   const bridgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const latestItemRef = useRef(item);
   latestItemRef.current = item;
+
+  useEffect(() => {
+    return () => {
+      if (bridgeTimerRef.current) clearTimeout(bridgeTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const current = latestItemRef.current;
@@ -81,13 +91,21 @@ export function LiveDeskPanel({
     setSellInput(String(current.sellPrice));
     setQtyInput(String(defaultQty));
     setCopiedKey(null);
+    if (bridgeTimerRef.current) {
+      clearTimeout(bridgeTimerRef.current);
+      bridgeTimerRef.current = null;
+    }
+    setBridgeStatus('idle');
+    setBridgeError(null);
+    setBridgeErrorCode(null);
   }, [item.id, cashStackCap]);
 
   const copyValue = async (key: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1300);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1300);
     } catch {
       // Ignore clipboard failures
     }
@@ -154,12 +172,27 @@ export function LiveDeskPanel({
       itemId: item.id,
     }).isExempt;
 
+  const signalReport = useMemo(() => computeItemSignals(item), [item]);
+
   const verdictChip =
     item.netMargin <= 0
       ? { label: 'THIN', cls: 'border-[var(--red)] bg-[var(--canvas)] text-[var(--red)]' }
       : isExemptItem
       ? { label: 'TAX-FREE', cls: 'border-[var(--green)] bg-[var(--green-bg)] text-[var(--green)]' }
       : { label: 'ACTIVE', cls: 'border-[var(--green)] bg-[var(--green-bg)] text-[var(--green)]' };
+
+  const bridgeButtonLabel =
+    bridgeStatus === 'sending'
+      ? 'SENDING...'
+      : bridgeStatus === 'sent'
+        ? 'SENT TO RUNELITE'
+        : bridgeStatus === 'error'
+          ? bridgeErrorCode === 401
+            ? 'INVALID TOKEN'
+            : bridgeErrorCode === 403
+              ? 'ORIGIN BLOCKED'
+              : 'BRIDGE ERROR'
+          : 'SEND TO RUNELITE';
 
   return (
     <div className="grid min-w-0 w-full grid-cols-1 gap-3 xl:grid-cols-12">
@@ -200,40 +233,49 @@ export function LiveDeskPanel({
               disabled={bridgeStatus === 'sending'}
               onClick={async () => {
                 setBridgeStatus('sending');
-                const parsedBuy = Math.max(0, Math.round(Number(buyInput) || item.buyPrice));
-                const parsedSell = Math.max(0, Math.round(Number(sellInput) || item.sellPrice));
-                const parsedQty = Math.max(1, Math.round(Number(qtyInput) || 1));
+                setBridgeError(null);
+                setBridgeErrorCode(null);
+                const sendBuy =
+                  Number.isSafeInteger(parsedBuy) && parsedBuy > 0 ? parsedBuy : item.buyPrice;
+                const sendSell =
+                  Number.isSafeInteger(parsedSell) && parsedSell > 0 ? parsedSell : item.sellPrice;
+                const sendQty = Number.isSafeInteger(parsedQty) && parsedQty >= 1 ? parsedQty : 1;
                 const res = await sendFlipToRuneLite({
                   itemId: item.id,
                   itemName: item.name,
-                  buyPrice: parsedBuy,
-                  sellPrice: parsedSell,
-                  quantity: parsedQty,
+                  buyPrice: sendBuy,
+                  sellPrice: sendSell,
+                  quantity: sendQty,
                   side: 'buy',
                 });
-                setBridgeStatus(res.ok ? 'sent' : 'offline');
-                if (bridgeTimerRef.current) clearTimeout(bridgeTimerRef.current);
-                bridgeTimerRef.current = setTimeout(() => setBridgeStatus('idle'), 3000);
+                if (res.ok) {
+                  setBridgeStatus('sent');
+                  setBridgeError(null);
+                  setBridgeErrorCode(null);
+                  if (bridgeTimerRef.current) clearTimeout(bridgeTimerRef.current);
+                  bridgeTimerRef.current = setTimeout(() => setBridgeStatus('idle'), 3000);
+                } else {
+                  setBridgeStatus('error');
+                  setBridgeError(res.error ?? 'Failed to reach RuneLite local bridge.');
+                  setBridgeErrorCode(res.status ?? null);
+                  if (bridgeTimerRef.current) clearTimeout(bridgeTimerRef.current);
+                  bridgeTimerRef.current = setTimeout(() => setBridgeStatus('idle'), 5000);
+                }
               }}
               className={`inline-flex items-center gap-1 rounded-[var(--radius-btn)] border px-2 py-0.5 font-bold transition ${
                 bridgeStatus === 'sent'
                   ? 'border-[var(--green-border)] bg-[var(--green-bg)] text-[var(--green)]'
-                  : bridgeStatus === 'offline'
+                  : bridgeStatus === 'error'
                     ? 'border-[var(--red-border)] bg-[var(--red-bg)] text-[var(--red)]'
                     : 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)] hover:opacity-90'
               }`}
-              title="Send this item's Buy/Sell price & Qty directly to the GE Terminal RuneLite plugin (127.0.0.1:8477)"
+              title={
+                bridgeError ??
+                "Send this item's Buy/Sell price & Qty directly to the GE Terminal RuneLite plugin (configure port & token in Settings)"
+              }
             >
               <Send className="h-3 w-3" />
-              <span>
-                {bridgeStatus === 'sending'
-                  ? 'SENDING...'
-                  : bridgeStatus === 'sent'
-                    ? 'SENT TO RUNELITE'
-                    : bridgeStatus === 'offline'
-                      ? 'PLUGIN OFFLINE'
-                      : 'SEND TO RUNELITE'}
-              </span>
+              <span>{bridgeButtonLabel}</span>
             </button>
             <button
               type="button"
@@ -291,6 +333,20 @@ export function LiveDeskPanel({
             </button>
           </div>
         </div>
+
+        {bridgeError && (
+          <div className="flex items-start justify-between gap-2 border-b border-[var(--red-border)] bg-[var(--red-bg)] px-3 py-1.5 text-[11px] text-[var(--red)]">
+            <span>RuneLite Bridge: {bridgeError}</span>
+            <button
+              type="button"
+              onClick={() => setBridgeError(null)}
+              aria-label="Dismiss RuneLite bridge error"
+              className="shrink-0 rounded p-0.5 text-[var(--red)] hover:opacity-75"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         <div className="min-w-0 p-2.5">
           <ItemChart
@@ -357,7 +413,10 @@ export function LiveDeskPanel({
               >
                 {item.change24hPct !== null ? formatPercent(item.change24hPct) : '—'}
               </strong>{' '}
-              · SCORE <strong className="text-[var(--text)]">{item.score}</strong>
+              · SCORE{' '}
+              <strong className="text-[var(--text)]">
+                {signalReport.breakdown.total} ({signalReport.breakdown.tier})
+              </strong>
             </span>
           </div>
         </div>
@@ -484,54 +543,53 @@ export function LiveDeskPanel({
               );
             })()}
 
-            {/* Signal Badges & Transparent Score Breakdown */}
-            {(() => {
-              const report = computeItemSignals(item);
-              return (
-                <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-mono text-[10px] font-bold tracking-wider text-[var(--muted)] uppercase">
-                      SIGNALS &amp; RATING
-                    </span>
-                    <span className="rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--accent-fg)] tabular-nums">
-                      {report.breakdown.total}/100 · {report.breakdown.tier}
-                    </span>
-                  </div>
-                  {report.badges.length > 0 && (
-                    <div className="space-y-1">
-                      {report.badges.map((b) => (
-                        <div key={b.id} className="flex items-start gap-1.5 text-[10px]">
-                          <span
-                            className={`shrink-0 rounded-[4px] border px-1 py-px font-mono text-[9px] font-bold ${
-                              b.tone === 'buy'
-                                ? 'border-[var(--buy-border)] bg-[var(--buy-bg)] text-[var(--buy-fg)]'
-                                : b.tone === 'sell'
-                                  ? 'border-[var(--sell-border)] bg-[var(--sell-bg)] text-[var(--sell-fg)]'
-                                  : b.tone === 'danger'
-                                    ? 'border-[var(--red-border)] bg-[var(--red-bg)] text-[var(--red)]'
-                                    : 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
-                            }`}
-                          >
-                            {b.label}
-                          </span>
-                          <span className="leading-snug text-[var(--muted)]">{b.reason}</span>
-                        </div>
-                      ))}
+            {/* Signal Badges & Unified Score Breakdown */}
+            <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="font-mono text-[10px] font-bold tracking-wider text-[var(--muted)] uppercase">
+                  SIGNALS &amp; RATING
+                </span>
+                <span className="rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--accent-fg)] tabular-nums">
+                  {signalReport.breakdown.total}/100 · {signalReport.breakdown.tier}
+                </span>
+              </div>
+              {signalReport.badges.length > 0 && (
+                <div className="space-y-1">
+                  {signalReport.badges.map((b) => (
+                    <div key={b.id} className="flex items-start gap-1.5 text-[10px]">
+                      <span
+                        className={`shrink-0 rounded-[4px] border px-1 py-px font-mono text-[9px] font-bold ${
+                          b.tone === 'buy'
+                            ? 'border-[var(--buy-border)] bg-[var(--buy-bg)] text-[var(--buy-fg)]'
+                            : b.tone === 'sell'
+                              ? 'border-[var(--sell-border)] bg-[var(--sell-bg)] text-[var(--sell-fg)]'
+                              : b.tone === 'danger'
+                                ? 'border-[var(--red-border)] bg-[var(--red-bg)] text-[var(--red)]'
+                                : 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                        }`}
+                      >
+                        {b.label}
+                      </span>
+                      <span className="leading-snug text-[var(--muted)]">{b.reason}</span>
                     </div>
-                  )}
-                  <div className="grid grid-cols-3 gap-1.5 border-t border-[var(--border-subtle)] pt-1.5 font-mono text-[10px] tabular-nums">
-                    {report.breakdown.factors.map((f) => (
-                      <div key={f.label} title={f.detail} className="rounded-[var(--radius-btn)] bg-[var(--subtle)] px-2 py-1">
-                        <div className="text-[9px] text-[var(--muted)]">{f.label}</div>
-                        <div className="font-bold text-[var(--text)]">
-                          {f.score}/{f.max}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  ))}
                 </div>
-              );
-            })()}
+              )}
+              <div className="grid grid-cols-3 gap-1.5 border-t border-[var(--border-subtle)] pt-1.5 font-mono text-[10px] tabular-nums">
+                {signalReport.breakdown.factors.map((f) => (
+                  <div
+                    key={f.label}
+                    title={f.detail}
+                    className="rounded-[var(--radius-btn)] bg-[var(--subtle)] px-2 py-1"
+                  >
+                    <div className="text-[9px] text-[var(--muted)]">{f.label}</div>
+                    <div className="font-bold text-[var(--text)]">
+                      {f.score}/{f.max}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
 
             {/* Editable Inputs */}
             <div className="grid grid-cols-3 gap-2">

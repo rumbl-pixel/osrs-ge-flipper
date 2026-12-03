@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateFlipScore,
+  calculateFlipScoreBreakdown,
   calculateGeTaxPerItem,
   calculateNetMargin,
   calculateRoiPercent,
@@ -33,6 +34,14 @@ test('calculateNetMargin and calculateRoiPercent handle normal, tax-free, and >2
 
   // >2.147B Platinum-token scale flip: buy 3.45B, sell 3.50B -> tax capped at 5M -> net 45M
   assert.equal(calculateNetMargin(3_450_000_000, 3_500_000_000), 45_000_000);
+
+  // Explicitly tax-exempt itemId (13190 = Old school bond): 0 tax even at 14M GP
+  assert.equal(calculateGeTaxPerItem(14_000_000, 13190), 0);
+  assert.equal(calculateNetMargin(13_800_000, 14_000_000, 13190), 200_000);
+  assert.equal(
+    Number(calculateRoiPercent(13_800_000, 14_000_000, 13190).toFixed(2)),
+    Number(((200_000 / 13_800_000) * 100).toFixed(2))
+  );
 });
 
 test('formatGp and formatSignedGp format negative, small, k, M, and >2.147B B values', () => {
@@ -77,6 +86,21 @@ test('calculateFlipScore penalizes negative/zero-volume items and rewards liquid
     buyPrice: 4000,
   });
   assert.ok(prime.score >= 75, `Expected high score, got ${prime.score}`);
+
+  const breakdown = calculateFlipScoreBreakdown({
+    netMargin: 180,
+    roiPct: 4.5,
+    volume1h: 4500,
+    volume24h: 95_000,
+    buyLimit: 10_000,
+    buyPrice: 4000,
+  });
+  assert.equal(breakdown.score, prime.score);
+  assert.equal(breakdown.tier, prime.tier);
+  assert.equal(
+    breakdown.liquidityScore + breakdown.roiScore + breakdown.profitScore,
+    breakdown.score
+  );
 });
 
 test('getWikiIconUrl encodes spaces as underscores', () => {

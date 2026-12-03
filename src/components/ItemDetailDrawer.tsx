@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Star, X } from 'lucide-react';
 import { calculateGeTax } from '@/config/ge-tax-rules';
 import {
@@ -10,6 +10,7 @@ import {
   formatSignedGp,
   getWikiIconUrl,
 } from '@/lib/ge-math';
+import { computeItemSignals } from '@/lib/item-signals';
 import type { MarketItem } from '@/lib/types';
 import { ItemChart } from './ItemChart';
 
@@ -56,6 +57,13 @@ export function ItemDetailDrawer({
 }: ItemDetailDrawerProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setImgFailed(false);
@@ -92,13 +100,16 @@ export function ItemDetailDrawer({
     return { taxRes, netMargin, roiPct, breakEven, label };
   }, [item]);
 
-  if (!item || !exactTax) return null;
+  const signalReport = useMemo(() => (item ? computeItemSignals(item) : null), [item]);
+
+  if (!item || !exactTax || !signalReport) return null;
 
   const copyValue = async (key: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1400);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1400);
     } catch {
       // Clipboard API may be blocked in insecure contexts
     }
@@ -148,9 +159,9 @@ export function ItemDetailDrawer({
                   {item.name}
                 </h2>
                 <span
-                  className={`rounded-[var(--radius-btn)] border px-1.5 py-0.5 text-[10px] font-bold ${TIER_STYLES[item.tier]}`}
+                  className={`rounded-[var(--radius-btn)] border px-1.5 py-0.5 text-[10px] font-bold ${TIER_STYLES[signalReport.breakdown.tier]}`}
                 >
-                  {item.score} · {item.tier.toUpperCase()}
+                  {signalReport.breakdown.total} · {signalReport.breakdown.tier.toUpperCase()}
                 </span>
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted)]">

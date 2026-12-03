@@ -29,6 +29,8 @@
   --accent-bg: rgba(34, 211, 238, 0.16);
   --accent-fg: #cffafe;
   --accent-text: #08121a;
+  --gold: #f59e0b;
+  --gold-bg: rgba(245, 158, 11, 0.16);
 
   /* Distinct Buy (Emerald) vs Sell (Rose/Amber) */
   --buy: #10b981;
@@ -79,6 +81,8 @@
   --accent-bg: #fef3c7;
   --accent-fg: #78350f;
   --accent-text: #ffffff;
+  --gold: #a16207;
+  --gold-bg: #fef3c7;
 
   --buy: #15803d;
   --buy-bg: #dcfce7;
@@ -127,6 +131,8 @@
   --accent-bg: rgba(245, 158, 11, 0.18);
   --accent-fg: #fef3c7;
   --accent-text: #09090b;
+  --gold: #fbbf24;
+  --gold-bg: rgba(251, 191, 36, 0.16);
 
   --buy: #22c55e;
   --buy-bg: rgba(34, 197, 94, 0.16);
@@ -175,6 +181,8 @@
   --accent-bg: rgba(52, 211, 153, 0.18);
   --accent-fg: #d1fae5;
   --accent-text: #062118;
+  --gold: #fbbf24;
+  --gold-bg: rgba(251, 191, 36, 0.15);
 
   --buy: #34d399;
   --buy-bg: rgba(52, 211, 153, 0.16);
@@ -223,6 +231,8 @@
   --accent-bg: #e0f2fe;
   --accent-fg: #0c4a6e;
   --accent-text: #ffffff;
+  --gold: #b45309;
+  --gold-bg: #fef3c7;
 
   --buy: #15803d;
   --buy-bg: #dcfce7;
@@ -271,6 +281,8 @@
   --accent-bg: rgba(74, 222, 128, 0.18);
   --accent-fg: #dcfce7;
   --accent-text: #062110;
+  --gold: #eab308;
+  --gold-bg: rgba(234, 179, 8, 0.16);
 
   --buy: #4ade80;
   --buy-bg: rgba(74, 222, 128, 0.16);
@@ -319,6 +331,8 @@
   --accent-bg: rgba(250, 250, 250, 0.16);
   --accent-fg: #ffffff;
   --accent-text: #09090b;
+  --gold: #f59e0b;
+  --gold-bg: rgba(245, 158, 11, 0.15);
 
   --buy: #4ade80;
   --buy-bg: rgba(74, 222, 128, 0.14);

@@ -36,12 +36,16 @@ function makeItem(overrides: Partial<MarketItem> = {}): MarketItem {
   };
 }
 
-test('WIKI_LIST_DEFS exposes all 10 curated lists in order with concise labels', () => {
+test('WIKI_LIST_DEFS exposes all 14 curated lists in order with concise labels', () => {
   assert.deepEqual(
     WIKI_LIST_DEFS.map((d) => [d.id, d.label]),
     [
       ['top_picks', 'Top Picks'],
       ['high_volume', 'High Vol'],
+      ['low_vol_margins', 'Low Vol Wide'],
+      ['fresh_movers', 'Fresh Movers'],
+      ['at_24h_lows', 'At 24h Lows'],
+      ['at_24h_highs', 'At 24h Highs'],
       ['high_margin', 'High Margin'],
       ['overnight', 'Overnight'],
       ['dumps_24h', '24h Dumps'],
@@ -150,6 +154,15 @@ test('matchesWikiList evaluates high_alch, f2p, tax_free, watchlist, and all', (
 
   const taxFree = makeItem({ sellPrice: 49, buyPrice: 45, netMargin: 4, volume24h: 1000 });
   assert.equal(matchesWikiList(taxFree, 'tax_free', watch), true);
+  // Explicitly tax-exempt item ID (13190 = Old school bond) is tax-free even above 50 GP
+  const exemptBond = makeItem({
+    id: 13190,
+    sellPrice: 14_000_000,
+    buyPrice: 13_900_000,
+    netMargin: 100_000,
+    volume24h: 2000,
+  });
+  assert.equal(matchesWikiList(exemptBond, 'tax_free', watch), true);
   assert.equal(
     matchesWikiList(
       makeItem({ sellPrice: 50, buyPrice: 45, netMargin: 4, volume24h: 2000 }),
@@ -162,6 +175,79 @@ test('matchesWikiList evaluates high_alch, f2p, tax_free, watchlist, and all', (
   assert.equal(matchesWikiList(makeItem({ id: 42 }), 'watchlist', watch), true);
   assert.equal(matchesWikiList(makeItem({ id: 99 }), 'watchlist', watch), false);
   assert.equal(matchesWikiList(makeItem({ netMargin: -500, volume24h: 0 }), 'all', watch), true);
+});
+
+test('matchesWikiList evaluates low_vol_margins, fresh_movers, at_24h_lows, and at_24h_highs', () => {
+  const emptyWatch = new Set<number>();
+
+  assert.equal(
+    matchesWikiList(makeItem({ netMargin: 30_000, volume24h: 25 }), 'low_vol_margins', emptyWatch),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 30_000, volume24h: 100_000 }),
+      'low_vol_margins',
+      emptyWatch
+    ),
+    false
+  );
+  assert.equal(
+    matchesWikiList(makeItem({ netMargin: 24_999, volume24h: 50 }), 'low_vol_margins', emptyWatch),
+    false
+  );
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume24h: 300, highTime: nowSec - 120, lowTime: nowSec - 180 }),
+      'fresh_movers',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume24h: 300, highTime: nowSec - 1200, lowTime: nowSec - 1500 }),
+      'fresh_movers',
+      emptyWatch
+    ),
+    false
+  );
+
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume24h: 600, avgLow24h: 10_000, buyPrice: 9_800 }),
+      'at_24h_lows',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume24h: 600, avgLow24h: 10_000, buyPrice: 9_950 }),
+      'at_24h_lows',
+      emptyWatch
+    ),
+    false
+  );
+
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume24h: 600, avgHigh24h: 10_000, sellPrice: 10_200 }),
+      'at_24h_highs',
+      emptyWatch
+    ),
+    true
+  );
+  assert.equal(
+    matchesWikiList(
+      makeItem({ netMargin: 100, volume24h: 600, avgHigh24h: 10_000, sellPrice: 10_050 }),
+      'at_24h_highs',
+      emptyWatch
+    ),
+    false
+  );
 });
 
 test('buildNextSuggestions enforces cashStackCap, members filter, skippedIds, qty clamping, and ranking', () => {
@@ -258,6 +344,16 @@ test('buildNextSuggestions enforces cashStackCap, members filter, skippedIds, qt
   assert.deepEqual(
     skipped.map((s) => s.item.id),
     [30, 60]
+  );
+
+  // Ignored gear IDs are also excluded from suggestions
+  const ignored = buildNextSuggestions(pool, {
+    cashStackCap: 2_000_000,
+    ignoredIds: new Set([30, 60]),
+  });
+  assert.deepEqual(
+    ignored.map((s) => s.item.id),
+    [20]
   );
 
   // Members filter: f2p only

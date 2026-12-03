@@ -11,19 +11,24 @@ import {
 } from '@/lib/supabase-fifo';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 const MAX_BATCH_SIZE = 200;
+const MAX_TRADES_BODY_BYTES = 2 * 1024 * 1024;
 
 export async function GET() {
-  return NextResponse.json({
-    ok: true,
-    endpoint: '/api/trades',
-    accepts: 'POST',
-    authConfigured: Boolean(process.env.TRADES_INGEST_TOKEN?.trim()),
-    supabaseConfigured: Boolean(getSupabaseAdmin()),
-    message:
-      'GE Terminal trade ingest ready. Send POST with Authorization: Bearer <TRADES_INGEST_TOKEN>.',
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      endpoint: '/api/trades',
+      accepts: 'POST',
+      authConfigured: Boolean(process.env.TRADES_INGEST_TOKEN?.trim()),
+      supabaseConfigured: Boolean(getSupabaseAdmin()),
+      message:
+        'GE Terminal trade ingest ready. Send POST with Authorization: Bearer <TRADES_INGEST_TOKEN>.',
+    },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -39,9 +44,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  const contentLengthHeader = req.headers.get('content-length');
+  if (contentLengthHeader) {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > MAX_TRADES_BODY_BYTES) {
+      return NextResponse.json(
+        { error: 'Payload exceeds 2 MB limit for /api/trades' },
+        { status: 413 }
+      );
+    }
+  }
+
   let body: unknown;
   try {
-    body = await req.json();
+    const rawText = await req.text();
+    if (Buffer.byteLength(rawText, 'utf8') > MAX_TRADES_BODY_BYTES) {
+      return NextResponse.json(
+        { error: 'Payload exceeds 2 MB limit for /api/trades' },
+        { status: 413 }
+      );
+    }
+    body = JSON.parse(rawText);
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
@@ -157,6 +180,16 @@ export async function POST(req: NextRequest) {
   }));
 
   const insertedRawMap = new Map<string, string>();
+  const rollbackInsertedRawEvents = async () => {
+    const insertedIds = Array.from(insertedRawMap.values());
+    for (const idChunk of chunkArray(insertedIds)) {
+      const { error: delErr } = await supabase.from('raw_events').delete().in('id', idChunk);
+      if (delErr) {
+        console.error('POST /api/trades raw_events rollback failed:', delErr.message);
+      }
+    }
+  };
+
   for (const chunk of chunkArray(rawEventPayloads)) {
     const { data, error } = await supabase
       .from('raw_events')
@@ -165,6 +198,7 @@ export async function POST(req: NextRequest) {
 
     if (error) {
       console.error('POST /api/trades raw_events upsert failed:', error.message);
+      await rollbackInsertedRawEvents();
       return NextResponse.json({ error: 'Database write failed' }, { status: 500 });
     }
     for (const inserted of data ?? []) {
@@ -217,16 +251,12 @@ export async function POST(req: NextRequest) {
     const { error } = await supabase.from('transactions').insert(chunk);
     if (error) {
       console.error('POST /api/trades transactions insert failed:', error.message);
-      // Roll back newly inserted raw_events so retries are not skipped as duplicates
-      const insertedIds = Array.from(insertedRawMap.values());
-      if (insertedIds.length > 0) {
-        await supabase.from('raw_events').delete().in('id', insertedIds);
-      }
+      await rollbackInsertedRawEvents();
       return NextResponse.json({ error: 'Database write failed' }, { status: 500 });
     }
   }
 
-  // 3. Recompute FIFO trade_matches strictly per (accountName, itemId) bucket
+  // 3. Recompute FIFO trade_matches atomically per (accountName, itemId) bucket
   try {
     const fifoSummary = await recomputeFifoForBuckets(
       supabase,
@@ -245,6 +275,11 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'FIFO recompute failed';
     console.error('POST /api/trades recomputeFifoForBuckets failed:', message);
-    return NextResponse.json({ error: 'FIFO recompute failed' }, { status: 500 });
+    // Roll back newly inserted raw_events (cascades transactions) so client retries succeed
+    await rollbackInsertedRawEvents();
+    return NextResponse.json(
+      { error: 'FIFO recompute failed; batch rolled back for safe retry' },
+      { status: 500 }
+    );
   }
 }

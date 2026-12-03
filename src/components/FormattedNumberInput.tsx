@@ -3,6 +3,7 @@
 import { useEffect, useState, type InputHTMLAttributes } from 'react';
 import {
   formatNumberWithCommas,
+  MAX_SAFE_INPUT_NUMBER,
   processNumericInputChange,
   type NumericInputOptions,
 } from '@/lib/number-input';
@@ -62,12 +63,15 @@ export function FormattedNumberInput({
       onBlur={(e) => {
         if (value) {
           const parsed = Number(value);
-          if (Number.isFinite(parsed)) {
+          if (Number.isFinite(parsed) && Math.abs(parsed) <= MAX_SAFE_INPUT_NUMBER) {
             const normalized = allowDecimal ? String(parsed) : String(Math.round(parsed));
             setDisplay(formatNumberWithCommas(normalized, { allowDecimal, allowNegative }));
             if (normalized !== value) {
               onValueChange(normalized);
             }
+          } else {
+            setDisplay('');
+            onValueChange('');
           }
         } else {
           setDisplay('');

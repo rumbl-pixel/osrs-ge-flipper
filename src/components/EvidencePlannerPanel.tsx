@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -115,6 +115,10 @@ export function EvidencePlannerPanel({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showMarkdown, setShowMarkdown] = useState(false);
 
+  const statusAbortRef = useRef<AbortController | null>(null);
+  const planAbortRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const itemsById = useMemo(() => {
     const map = new Map<number, MarketItem>();
     for (const item of marketItems) {
@@ -143,10 +147,18 @@ export function EvidencePlannerPanel({
   );
 
   const loadStatus = useCallback(async () => {
+    statusAbortRef.current?.abort();
+    const controller = new AbortController();
+    statusAbortRef.current = controller;
+
     setStatusLoading(true);
     try {
-      const res = await fetch('/api/evidence/plan', { cache: 'no-store' });
+      const res = await fetch('/api/evidence/plan', {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
       const text = await res.text();
+      if (controller.signal.aborted) return;
       let data: {
         ok?: boolean;
         status?: EvidenceStatus;
@@ -170,14 +182,21 @@ export function EvidencePlannerPanel({
         }
       }
     } catch {
-      // Ignore transient status fetch failure; user can still run plan
+      // Ignore transient status fetch failure or abort; user can still run plan
     } finally {
-      setStatusLoading(false);
+      if (!controller.signal.aborted) {
+        setStatusLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadStatus();
+    return () => {
+      statusAbortRef.current?.abort();
+      planAbortRef.current?.abort();
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
   }, [loadStatus]);
 
   const trimmedCashInput = cashStackInput.replace(/,/g, '').trim();
@@ -207,6 +226,10 @@ export function EvidencePlannerPanel({
       return;
     }
 
+    planAbortRef.current?.abort();
+    const controller = new AbortController();
+    planAbortRef.current = controller;
+
     setRunning(true);
     setError(null);
     try {
@@ -222,8 +245,10 @@ export function EvidencePlannerPanel({
           sync: syncFirst,
           offerMode,
         }),
+        signal: controller.signal,
       });
       const text = await res.text();
+      if (controller.signal.aborted) return;
       let json: (EvidencePlanResponse & { error?: string; message?: string }) | null = null;
       try {
         json = JSON.parse(text) as EvidencePlanResponse & {
@@ -241,9 +266,12 @@ export function EvidencePlannerPanel({
         setStatus(json.status);
       }
     } catch (err) {
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
       setError(err instanceof Error ? err.message : 'Failed to run Evidence Flipper planner');
     } finally {
-      setRunning(false);
+      if (!controller.signal.aborted) {
+        setRunning(false);
+      }
     }
   };
 
@@ -251,7 +279,8 @@ export function EvidencePlannerPanel({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1300);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1300);
     } catch {
       // Ignore clipboard permission errors
     }
@@ -571,7 +600,7 @@ export function EvidencePlannerPanel({
       {plan && !running && (
         <>
           {/* Summary KPI Strip */}
-          <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          <section className="grid grid-cols-2 gap-2 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-2.5 sm:grid-cols-3 lg:grid-cols-6">
             <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-2">
               <div className="font-mono text-[10px] text-[var(--muted)]">DEPLOYABLE GP</div>
               <div className="mt-0.5 font-mono text-sm font-bold text-[var(--text)] tabular-nums">

@@ -2,6 +2,59 @@ import { createHash } from 'node:crypto';
 import type { NormalizedImportEvent } from './bookkeeping-engine.ts';
 
 export const FLIPPING_UTILITIES_PINNED_VERSION = 'flipping-utilities@1.4.1 (4a3ca1a)';
+export const MAX_PG_INT32 = 2_147_483_647;
+export const MAX_ACCOUNT_NAME_LEN = 64;
+export const MAX_ITEM_NAME_LEN = 128;
+
+const ALLOWED_FU_OFFER_KEYS = new Set([
+  'uuid',
+  'b',
+  'id',
+  'itemName',
+  'cQIT',
+  'tQIT',
+  'p',
+  't',
+  's',
+  'st',
+  'sQIT',
+  'tSP',
+  'm',
+  'd',
+]);
+
+function sanitizeFuOfferPayload(
+  offer: Record<string, unknown>,
+  parentItemId: number | null,
+  parentItemName: string | null
+): Record<string, unknown> {
+  const clean: Record<string, unknown> = {
+    _parentItemId: parentItemId,
+    _parentItemName: parentItemName,
+  };
+  for (const key of ALLOWED_FU_OFFER_KEYS) {
+    if (!(key in offer)) continue;
+    const val = offer[key];
+    if (val === null || typeof val === 'boolean' || typeof val === 'number') {
+      clean[key] = val;
+    } else if (typeof val === 'string') {
+      clean[key] = val.length > 256 ? val.slice(0, 256) : val;
+    } else if (
+      key === 't' &&
+      val &&
+      typeof val === 'object' &&
+      !Array.isArray(val) &&
+      typeof (val as Record<string, unknown>).seconds === 'number'
+    ) {
+      const tObj = val as Record<string, unknown>;
+      clean[key] = {
+        seconds: tObj.seconds,
+        ...(typeof tObj.nanos === 'number' ? { nanos: tObj.nanos } : {}),
+      };
+    }
+  }
+  return clean;
+}
 
 export interface RawEventInsert {
   external_event_id: string;
@@ -104,7 +157,7 @@ export function parseFlippingUtilitiesAccountJson(
     throw new Error('Invalid Flipping Utilities file: missing "trades" array');
   }
 
-  const fallbackAccount = options.accountName.trim() || 'main';
+  const fallbackAccount = (options.accountName.trim() || 'main').slice(0, MAX_ACCOUNT_NAME_LEN);
   const offers: ParsedFlippingUtilitiesOffer[] = [];
   const warnings: string[] = [];
   let skippedMalformed = 0;
@@ -123,16 +176,21 @@ export function parseFlippingUtilitiesAccountJson(
 
     const item = rawItem as Record<string, unknown>;
     const parentItemId =
-      typeof item.id === 'number' && Number.isInteger(item.id) && item.id > 0 ? item.id : null;
+      typeof item.id === 'number' &&
+      Number.isSafeInteger(item.id) &&
+      item.id > 0 &&
+      item.id <= MAX_PG_INT32
+        ? item.id
+        : null;
     const parentItemName =
       typeof item.name === 'string' && item.name.trim().length > 0
-        ? item.name.trim()
+        ? item.name.trim().slice(0, MAX_ITEM_NAME_LEN)
         : parentItemId
         ? `Item #${parentItemId}`
         : null;
     const itemAccount =
       typeof item.fB === 'string' && item.fB.trim().length > 0 && item.fB !== 'dummy'
-        ? item.fB.trim()
+        ? item.fB.trim().slice(0, MAX_ACCOUNT_NAME_LEN)
         : fallbackAccount;
 
     const history = item.h;
@@ -152,13 +210,18 @@ export function parseFlippingUtilitiesAccountJson(
       }
 
       const offer = rawOffer as Record<string, unknown>;
-      const itemId =
-        typeof offer.id === 'number' && Number.isInteger(offer.id) && offer.id > 0
+      const hasExplicitOfferId = offer.id !== undefined && offer.id !== null;
+      const validOfferId =
+        typeof offer.id === 'number' &&
+        Number.isSafeInteger(offer.id) &&
+        offer.id > 0 &&
+        offer.id <= MAX_PG_INT32
           ? offer.id
-          : parentItemId;
+          : null;
+      const itemId = hasExplicitOfferId ? validOfferId : parentItemId;
       const itemName =
         typeof offer.itemName === 'string' && offer.itemName.trim().length > 0
-          ? offer.itemName.trim()
+          ? offer.itemName.trim().slice(0, MAX_ITEM_NAME_LEN)
           : parentItemName;
 
       const isBuy = typeof offer.b === 'boolean' ? offer.b : null;
@@ -229,11 +292,7 @@ export function parseFlippingUtilitiesAccountJson(
           source: 'flipping_utilities',
           account_name: itemAccount,
           source_version: FLIPPING_UTILITIES_PINNED_VERSION,
-          raw_payload: {
-            ...offer,
-            _parentItemId: parentItemId,
-            _parentItemName: parentItemName,
-          },
+          raw_payload: sanitizeFuOfferPayload(offer, parentItemId, parentItemName),
         },
         normalized: {
           externalEventId,

@@ -1,7 +1,28 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Check, Layers, Maximize2, Palette, RotateCcw, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Layers,
+  Maximize2,
+  Palette,
+  Plug,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
+import {
+  checkRuneLiteBridgeHealth,
+  DEFAULT_RUNELITE_BRIDGE_PORT,
+  getSavedBridgePort,
+  loadBridgeToken,
+  saveBridgePort,
+  saveBridgeToken,
+  type RuneLiteBridgeHealth,
+} from '@/lib/runelite-bridge';
 import {
   applyUiPreferences,
   DEFAULT_UI_PREFERENCES,
@@ -40,12 +61,72 @@ const ICON_SIZE_OPTIONS: ReadonlyArray<{ id: IconSize; label: string; px: string
 
 export function SettingsPanel() {
   const [prefs, setPrefs] = useState<UiPreferences>(DEFAULT_UI_PREFERENCES);
+  const [bridgePortInput, setBridgePortInput] = useState<string>(
+    String(DEFAULT_RUNELITE_BRIDGE_PORT)
+  );
+  const [bridgeToken, setBridgeToken] = useState<string>('');
+  const [showToken, setShowToken] = useState<boolean>(false);
+  const [currentOrigin, setCurrentOrigin] = useState<string>('');
+  const [copiedOrigin, setCopiedOrigin] = useState<boolean>(false);
+  const [testingBridge, setTestingBridge] = useState<boolean>(false);
+  const [bridgeHealth, setBridgeHealth] = useState<RuneLiteBridgeHealth | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const loaded = loadUiPreferences();
     setPrefs(loaded);
     applyUiPreferences(loaded);
+    setBridgePortInput(String(getSavedBridgePort()));
+    setBridgeToken(loadBridgeToken());
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      setCurrentOrigin(window.location.origin);
+    }
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
   }, []);
+
+  const parsedPort = Number(bridgePortInput.trim());
+  const isPortValid = Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535;
+
+  const handlePortChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 5);
+    setBridgePortInput(digits);
+    const num = Number(digits);
+    if (Number.isInteger(num) && num >= 1024 && num <= 65535) {
+      saveBridgePort(num);
+    }
+  };
+
+  const handleTokenChange = (next: string) => {
+    setBridgeToken(next);
+    saveBridgeToken(next);
+  };
+
+  const handleTestBridge = async () => {
+    const portToTest = isPortValid ? parsedPort : DEFAULT_RUNELITE_BRIDGE_PORT;
+    if (isPortValid) {
+      saveBridgePort(portToTest);
+    }
+    saveBridgeToken(bridgeToken);
+    setTestingBridge(true);
+    setBridgeHealth(null);
+    const res = await checkRuneLiteBridgeHealth(portToTest, bridgeToken);
+    setBridgeHealth(res);
+    setTestingBridge(false);
+  };
+
+  const handleCopyOrigin = async () => {
+    if (!currentOrigin) return;
+    try {
+      await navigator.clipboard.writeText(currentOrigin);
+      setCopiedOrigin(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedOrigin(false), 1500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const updatePrefs = (patch: Partial<UiPreferences>) => {
     setPrefs((prev) => {
@@ -261,6 +342,141 @@ export function SettingsPanel() {
           </div>
         </section>
       </div>
+
+      {/* RuneLite Local Bridge Settings */}
+      <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Plug className="h-4 w-4 text-[var(--accent)]" />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--text)]">RuneLite Local Bridge</h2>
+              <p className="text-xs text-[var(--muted)]">
+                Connects &ldquo;Send to RuneLite&rdquo; directly to your local GE Terminal plugin on{' '}
+                <code className="font-mono text-[var(--text)]">127.0.0.1</code>.
+              </p>
+            </div>
+          </div>
+
+          {bridgeHealth && (
+            <span
+              className={`rounded-[var(--radius-btn)] border px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                bridgeHealth.ok
+                  ? 'border-[var(--green-border)] bg-[var(--green-bg)] text-[var(--green)]'
+                  : 'border-[var(--red-border)] bg-[var(--red-bg)] text-[var(--red)]'
+              }`}
+            >
+              {bridgeHealth.ok
+                ? `Connected${bridgeHealth.rsn ? ` · ${bridgeHealth.rsn}` : ''}${
+                    typeof bridgeHealth.queuedCount === 'number'
+                      ? ` · ${bridgeHealth.queuedCount} queued`
+                      : ''
+                  }`
+                : `Disconnected${bridgeHealth.status ? ` (HTTP ${bridgeHealth.status})` : ''}`}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div>
+            <label
+              htmlFor="runelite-bridge-port"
+              className="mb-1 block font-mono text-[11px] font-medium text-[var(--muted)] uppercase"
+            >
+              Bridge Port (1024–65535)
+            </label>
+            <input
+              id="runelite-bridge-port"
+              type="text"
+              inputMode="numeric"
+              value={bridgePortInput}
+              onChange={(e) => handlePortChange(e.target.value)}
+              placeholder={String(DEFAULT_RUNELITE_BRIDGE_PORT)}
+              className="w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 font-mono text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+            />
+            {!isPortValid && (
+              <p className="mt-1 text-[11px] text-[var(--red)]">
+                Enter a valid port between 1024 and 65535.
+              </p>
+            )}
+          </div>
+
+          <div className="md:col-span-2">
+            <label
+              htmlFor="runelite-bridge-token"
+              className="mb-1 block font-mono text-[11px] font-medium text-[var(--muted)] uppercase"
+            >
+              Bridge Token (Optional · sent as X-GE-Terminal-Token)
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                id="runelite-bridge-token"
+                type={showToken ? 'text' : 'password'}
+                value={bridgeToken}
+                onChange={(e) => handleTokenChange(e.target.value)}
+                placeholder="Leave blank if no token is set in RuneLite"
+                autoComplete="off"
+                className="w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 font-mono text-xs text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowToken((v) => !v)}
+                aria-label={showToken ? 'Hide bridge token' : 'Show bridge token'}
+                className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2 text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+              >
+                {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Current Origin + Test Connection */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-btn)] border border-[var(--border-subtle)] bg-[var(--canvas)] px-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            <div className="font-mono text-[10px] font-bold tracking-wider text-[var(--dim)] uppercase">
+              Allowed Origin for RuneLite Plugin Config
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              <code className="truncate font-mono text-xs text-[var(--text)]">
+                {currentOrigin || 'http://localhost:3000'}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopyOrigin()}
+                disabled={!currentOrigin}
+                className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-50"
+              >
+                {copiedOrigin ? (
+                  <>
+                    <Check className="h-3 w-3 text-[var(--green)]" />
+                    <span className="text-[var(--green)]">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    <span>Copy Origin</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={testingBridge || !isPortValid}
+            onClick={() => void handleTestBridge()}
+            className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] px-3.5 py-2 font-mono text-xs font-bold text-[var(--accent-fg)] transition hover:opacity-90 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${testingBridge ? 'animate-spin' : ''}`} />
+            <span>{testingBridge ? 'Testing...' : 'Test Connection'}</span>
+          </button>
+        </div>
+
+        {bridgeHealth && !bridgeHealth.ok && bridgeHealth.error && (
+          <div className="mt-3 rounded-[var(--radius-btn)] border border-[var(--red-border)] bg-[var(--red-bg)] px-3 py-2 text-xs text-[var(--red)]">
+            {bridgeHealth.error}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceSensitiveRouteAuth } from '@/lib/auth';
 import { buildTransactionsFromEvents } from '@/lib/bookkeeping-engine';
 import { parseMobileQuickLogInput } from '@/lib/mobile-trade';
 import { getSupabaseAdmin, recomputeFifoForBuckets } from '@/lib/supabase-fifo';
@@ -6,15 +7,22 @@ import { getSupabaseAdmin, recomputeFifoForBuckets } from '@/lib/supabase-fifo';
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
+  const auth = await enforceSensitiveRouteAuth({ method: req.method, headers: req.headers });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.error, message: auth.message },
+      { status: auth.status, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
   const supabase = getSupabaseAdmin();
   if (!supabase) {
     return NextResponse.json(
       {
         error: 'SUPABASE_NOT_CONFIGURED',
-        message:
-          'Add NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to .env.local and restart the dev server.',
+        message: 'Supabase server environment variables are not configured.',
       },
-      { status: 503 }
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
     );
   }
 
@@ -58,6 +66,13 @@ export async function POST(req: NextRequest) {
 
   const rawEventId = rawRows[0].id;
 
+  const rollbackRawEvent = async () => {
+    const { error: delErr } = await supabase.from('raw_events').delete().eq('id', rawEventId);
+    if (delErr) {
+      console.error('mobile raw_events rollback failed:', delErr.message);
+    }
+  };
+
   const { error: txErr } = await supabase.from('transactions').insert({
     id: tx.id,
     raw_event_id: rawEventId,
@@ -80,8 +95,7 @@ export async function POST(req: NextRequest) {
 
   if (txErr) {
     console.error('mobile transactions insert failed:', txErr.message);
-    // Roll back newly inserted raw_event so retries are not silently skipped as duplicates
-    await supabase.from('raw_events').delete().eq('id', rawEventId);
+    await rollbackRawEvent();
     return NextResponse.json({ error: 'Failed to save transaction' }, { status: 500 });
   }
 
@@ -96,11 +110,15 @@ export async function POST(req: NextRequest) {
         transaction: tx,
         fifoSummary,
       },
-      { status: 201 }
+      { status: 201, headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : 'FIFO recompute failed';
     console.error('mobile recomputeFifoForBuckets failed:', message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    await rollbackRawEvent();
+    return NextResponse.json(
+      { error: 'Failed to recompute FIFO ledger; transaction rolled back' },
+      { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+    );
   }
 }

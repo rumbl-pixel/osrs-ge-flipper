@@ -5,6 +5,72 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
+const SAFE_SUBPROCESS_ENV_KEYS = [
+  'PATH',
+  'Path',
+  'PATHEXT',
+  'SYSTEMROOT',
+  'SystemRoot',
+  'WINDIR',
+  'COMSPEC',
+  'ComSpec',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'HOME',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'VIRTUAL_ENV',
+  'CONDA_PREFIX',
+  'PYTHONPATH',
+] as const;
+
+/**
+ * Builds a minimal, secret-free environment for local Python subprocesses so
+ * Supabase, Gemini, ingest, and session secrets are never exposed to child code.
+ */
+export function buildSafeSubprocessEnv(
+  sourceEnv: Record<string, string | undefined> = process.env
+): NodeJS.ProcessEnv {
+  const safe: Record<string, string | undefined> = {
+    PYTHONUTF8: '1',
+    PYTHONIOENCODING: 'utf-8',
+  };
+  for (const key of SAFE_SUBPROCESS_ENV_KEYS) {
+    const val = sourceEnv[key];
+    if (typeof val === 'string' && val.length > 0) {
+      safe[key] = val;
+    }
+  }
+  return safe as NodeJS.ProcessEnv;
+}
+
+let evidenceMutexTail: Promise<void> = Promise.resolve();
+
+/**
+ * In-process async mutex serializing local evidence state reads/writes and Python runs.
+ */
+export async function withEvidenceLock<T>(fn: () => Promise<T>): Promise<T> {
+  const previous = evidenceMutexTail;
+  let release!: () => void;
+  evidenceMutexTail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
 export const SYNC_TIMEOUT_MS = 20_000;
 export const PLAN_TIMEOUT_MS = 120_000;
 export const MAX_BUFFER_BYTES = 10 * 1024 * 1024;
@@ -1126,15 +1192,10 @@ function extractProcessError(err: unknown): string {
   return 'Subprocess execution failed';
 }
 
-export async function runEvidenceSync(overrideRepoDir?: string): Promise<EvidenceSyncResult> {
+async function runEvidenceSyncUnlocked(overrideRepoDir?: string): Promise<EvidenceSyncResult> {
   const repoDir = resolveEvidenceRepoDir(overrideRepoDir);
   const pythonBin = resolveEvidencePythonBin(repoDir);
-
-  const childEnv: NodeJS.ProcessEnv = {
-    ...process.env,
-    PYTHONUTF8: '1',
-    PYTHONIOENCODING: 'utf-8',
-  };
+  const childEnv = buildSafeSubprocessEnv();
 
   try {
     const { stdout } = await execFileAsync(pythonBin, ['-m', 'flipper.sync'], {
@@ -1152,6 +1213,7 @@ export async function runEvidenceSync(overrideRepoDir?: string): Promise<Evidenc
       error: null,
     };
   } catch (err) {
+    console.error('runEvidenceSync subprocess failed:', extractProcessError(err));
     return {
       ran: true,
       ok: false,
@@ -1161,9 +1223,13 @@ export async function runEvidenceSync(overrideRepoDir?: string): Promise<Evidenc
       profileCount: null,
       profileStatus: null,
       rawOutput: null,
-      error: extractProcessError(err),
+      error: 'RuneLite local sync failed. Check local server logs.',
     };
   }
+}
+
+export async function runEvidenceSync(overrideRepoDir?: string): Promise<EvidenceSyncResult> {
+  return withEvidenceLock(() => runEvidenceSyncUnlocked(overrideRepoDir));
 }
 
 export async function runEvidencePlan(
@@ -1182,105 +1248,121 @@ export async function runEvidencePlan(
     );
   }
 
-  const pythonBin = resolveEvidencePythonBin(repoDir);
+  return withEvidenceLock(async () => {
+    const pythonBin = resolveEvidencePythonBin(repoDir);
 
-  let syncResult: EvidenceSyncResult | null = null;
-  if (validated.sync && validated.offerMode !== 'empty') {
-    syncResult = await runEvidenceSync(repoDir);
-  }
-
-  let offerSource: EvidenceOfferSource = 'live_runelite';
-  let warning: string | null = null;
-  let stdout = '';
-
-  const childEnv: NodeJS.ProcessEnv = {
-    ...process.env,
-    PYTHONUTF8: '1',
-    PYTHONIOENCODING: 'utf-8',
-  };
-
-  const execPlan = async (args: string[]): Promise<string> => {
-    const res = await execFileAsync(pythonBin, args, {
-      cwd: repoDir,
-      env: childEnv,
-      timeout: PLAN_TIMEOUT_MS,
-      maxBuffer: MAX_BUFFER_BYTES,
-      windowsHide: true,
-    });
-    return res.stdout;
-  };
-
-  if (validated.offerMode === 'empty') {
-    offerSource = 'empty';
-    warning = 'Planning against 8 open GE slots (live RuneLite offers ignored; intents not written).';
-    const args = buildPlanArgs(validated, { offersOverrideJson: '[]', allowWriteIntents: false });
-    try {
-      stdout = await execPlan(args);
-    } catch (err) {
-      throw new EvidenceBridgeError('PLAN_EXEC_FAILED', extractProcessError(err), 502);
+    let syncResult: EvidenceSyncResult | null = null;
+    if (validated.sync && validated.offerMode !== 'empty') {
+      syncResult = await runEvidenceSyncUnlocked(repoDir);
     }
-  } else if (validated.offerMode === 'cached') {
-    const cachedOffers = buildCachedOffersOverride(repoDir);
-    offerSource = cachedOffers.length > 0 ? 'cached_state' : 'empty';
-    warning =
-      cachedOffers.length > 0
-        ? `Using ${cachedOffers.length} last-cached GE offer(s) from state/ge_state.json (intents not written). Open RuneLite & sync for live slots.`
-        : 'No cached GE offers found in state/ge_state.json; planning against 8 empty slots.';
-    const args = buildPlanArgs(validated, {
-      offersOverrideJson: JSON.stringify(cachedOffers),
-      allowWriteIntents: false,
-    });
-    try {
-      stdout = await execPlan(args);
-    } catch (err) {
-      throw new EvidenceBridgeError('PLAN_EXEC_FAILED', extractProcessError(err), 502);
-    }
-  } else {
-    // 'live' or 'auto'
-    const liveArgs = buildPlanArgs(validated, { allowWriteIntents: true });
-    try {
-      stdout = await execPlan(liveArgs);
-      offerSource = 'live_runelite';
-    } catch (err) {
-      const errMsg = extractProcessError(err);
-      if (validated.offerMode === 'auto' && isRuneLiteStaleOrMissingError(errMsg)) {
-        const cachedOffers = buildCachedOffersOverride(repoDir);
-        offerSource = cachedOffers.length > 0 ? 'cached_state' : 'empty';
-        warning =
-          cachedOffers.length > 0
-            ? `${errMsg} — fell back to ${cachedOffers.length} last-cached GE offer(s) (intents disabled until RuneLite is live).`
-            : `${errMsg} — fell back to 8 empty GE slots (intents disabled until RuneLite is live).`;
-        const fallbackArgs = buildPlanArgs(validated, {
-          offersOverrideJson: JSON.stringify(cachedOffers),
-          allowWriteIntents: false,
-        });
-        try {
-          stdout = await execPlan(fallbackArgs);
-        } catch (fallbackErr) {
+
+    let offerSource: EvidenceOfferSource = 'live_runelite';
+    let warning: string | null = null;
+    let stdout = '';
+
+    const childEnv = buildSafeSubprocessEnv();
+
+    const execPlan = async (args: string[]): Promise<string> => {
+      const res = await execFileAsync(pythonBin, args, {
+        cwd: repoDir,
+        env: childEnv,
+        timeout: PLAN_TIMEOUT_MS,
+        maxBuffer: MAX_BUFFER_BYTES,
+        windowsHide: true,
+      });
+      return res.stdout;
+    };
+
+    if (validated.offerMode === 'empty') {
+      offerSource = 'empty';
+      warning = 'Planning against 8 open GE slots (live RuneLite offers ignored; intents not written).';
+      const args = buildPlanArgs(validated, { offersOverrideJson: '[]', allowWriteIntents: false });
+      try {
+        stdout = await execPlan(args);
+      } catch (err) {
+        console.error('flipper.plan (empty) failed:', extractProcessError(err));
+        throw new EvidenceBridgeError(
+          'PLAN_EXEC_FAILED',
+          'Evidence planner execution failed. Check local server logs.',
+          502
+        );
+      }
+    } else if (validated.offerMode === 'cached') {
+      const cachedOffers = buildCachedOffersOverride(repoDir);
+      offerSource = cachedOffers.length > 0 ? 'cached_state' : 'empty';
+      warning =
+        cachedOffers.length > 0
+          ? `Using ${cachedOffers.length} last-cached GE offer(s) from state/ge_state.json (intents not written). Open RuneLite & sync for live slots.`
+          : 'No cached GE offers found in state/ge_state.json; planning against 8 empty slots.';
+      const args = buildPlanArgs(validated, {
+        offersOverrideJson: JSON.stringify(cachedOffers),
+        allowWriteIntents: false,
+      });
+      try {
+        stdout = await execPlan(args);
+      } catch (err) {
+        console.error('flipper.plan (cached) failed:', extractProcessError(err));
+        throw new EvidenceBridgeError(
+          'PLAN_EXEC_FAILED',
+          'Evidence planner execution failed. Check local server logs.',
+          502
+        );
+      }
+    } else {
+      // 'live' or 'auto'
+      const liveArgs = buildPlanArgs(validated, { allowWriteIntents: true });
+      try {
+        stdout = await execPlan(liveArgs);
+        offerSource = 'live_runelite';
+      } catch (err) {
+        const errMsg = extractProcessError(err);
+        if (validated.offerMode === 'auto' && isRuneLiteStaleOrMissingError(errMsg)) {
+          const cachedOffers = buildCachedOffersOverride(repoDir);
+          offerSource = cachedOffers.length > 0 ? 'cached_state' : 'empty';
+          warning =
+            cachedOffers.length > 0
+              ? `RuneLite GE snapshot is stale or unavailable — fell back to ${cachedOffers.length} last-cached GE offer(s) (intents disabled until RuneLite is live).`
+              : 'RuneLite GE snapshot is stale or unavailable — fell back to 8 empty GE slots (intents disabled until RuneLite is live).';
+          const fallbackArgs = buildPlanArgs(validated, {
+            offersOverrideJson: JSON.stringify(cachedOffers),
+            allowWriteIntents: false,
+          });
+          try {
+            stdout = await execPlan(fallbackArgs);
+          } catch (fallbackErr) {
+            console.error('flipper.plan (auto fallback) failed:', extractProcessError(fallbackErr));
+            throw new EvidenceBridgeError(
+              'PLAN_EXEC_FAILED',
+              'Evidence planner execution failed. Check local server logs.',
+              502
+            );
+          }
+        } else {
+          console.error('flipper.plan (live) failed:', errMsg);
+          const isClientError = /contradiction|unknown strategy|must be/i.test(errMsg);
           throw new EvidenceBridgeError(
             'PLAN_EXEC_FAILED',
-            extractProcessError(fallbackErr),
-            502
+            isClientError
+              ? 'Invalid planner strategy or parameters.'
+              : 'Evidence planner execution failed. Check local server logs.',
+            isClientError ? 400 : 502
           );
         }
-      } else {
-        const status = /contradiction|unknown strategy|must be/i.test(errMsg) ? 400 : 502;
-        throw new EvidenceBridgeError('PLAN_EXEC_FAILED', errMsg, status);
       }
     }
-  }
 
-  const trimmed = stdout.trim();
-  const parsed = trimmed.startsWith('{') ? parsePlanJson(trimmed) : parsePlanMarkdown(trimmed);
-  const status = readEvidenceStatus(repoDir);
+    const trimmed = stdout.trim();
+    const parsed = trimmed.startsWith('{') ? parsePlanJson(trimmed) : parsePlanMarkdown(trimmed);
+    const status = readEvidenceStatus(repoDir);
 
-  return {
-    ok: true,
-    generatedAt: parsed.summary.generatedAt,
-    offerSource,
-    warning,
-    sync: syncResult,
-    status,
-    ...parsed,
-  };
+    return {
+      ok: true,
+      generatedAt: parsed.summary.generatedAt,
+      offerSource,
+      warning,
+      sync: syncResult,
+      status,
+      ...parsed,
+    };
+  });
 }

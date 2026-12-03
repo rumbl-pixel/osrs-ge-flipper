@@ -1,4 +1,5 @@
 import { calculateGeTax } from '../config/ge-tax-rules.ts';
+import { calculateFlipScoreBreakdown, formatGp } from './ge-math.ts';
 import type { FlipTier, MarketItem } from './types.ts';
 
 export type BadgeTone = 'buy' | 'sell' | 'accent' | 'danger' | 'neutral';
@@ -36,8 +37,9 @@ function formatAgeMinutes(mins: number): string {
 }
 
 /**
- * Computes PocketGE / 07flip-inspired signal badges and a transparent score
- * breakdown explaining *why* an item earned each badge and rating.
+ * Computes PocketGE / 07flip-inspired signal badges and the unified
+ * score breakdown from `calculateFlipScoreBreakdown()` so every view
+ * (Scanner table, Live Desk, Item Drawer, Share Card) agrees 100%.
  */
 export function computeItemSignals(
   item: MarketItem,
@@ -49,6 +51,16 @@ export function computeItemSignals(
   const freshnessMinutes =
     latestTradeSec > 0 ? Math.max(0, (nowSec - latestTradeSec) / 60) : null;
   const isStale = freshnessMinutes !== null && freshnessMinutes > 30;
+
+  // 0. Negative / zero post-tax margin warning (always prioritized)
+  if (!Number.isFinite(item.netMargin) || item.netMargin <= 0) {
+    badges.push({
+      id: 'neg_margin',
+      label: 'NEG MARGIN',
+      tone: 'danger',
+      reason: `Post-tax net margin is ${formatGp(item.netMargin)} GP — negative or zero profit after 2% GE tax.`,
+    });
+  }
 
   // 1. Staleness warning (07flip-inspired anti-bait guard)
   if (isStale && freshnessMinutes !== null) {
@@ -124,53 +136,51 @@ export function computeItemSignals(
     });
   }
 
-  // Transparent Score Breakdown (100 pts = Edge /45 + Liquidity /35 + Freshness /20)
-  const edgeScore = Math.max(0, Math.min(45, Math.round((item.roiPct / 3) * 45)));
-  const dailyGpVol = Math.max(0, item.volume24h * Math.max(1, item.buyPrice));
-  const liqScore = Math.max(0, Math.min(35, Math.round((Math.log10(Math.max(1, dailyGpVol)) / 7) * 35)));
-  const freshScore =
-    freshnessMinutes === null
-      ? 10
-      : freshnessMinutes <= 5
-        ? 20
-        : freshnessMinutes <= 15
-          ? 16
-          : freshnessMinutes <= 30
-            ? 12
-            : 4;
+  // Unified Score Breakdown (100 pts = Liquidity /35 + ROI Quality /30 + 4h Profit /35)
+  // Negative-margin or zero-volume items are hard-capped at 0 ('Thin').
+  const unified = calculateFlipScoreBreakdown({
+    netMargin: item.netMargin,
+    roiPct: item.roiPct,
+    volume1h: item.volume1h,
+    volume24h: item.volume24h,
+    buyLimit: item.buyLimit,
+    buyPrice: item.buyPrice,
+  });
 
-  const total = Math.max(0, Math.min(100, edgeScore + liqScore + freshScore));
-  const tier: FlipTier =
-    total >= 85 ? 'Prime' : total >= 70 ? 'Strong' : total >= 55 ? 'Solid' : 'Thin';
+  const freshnessSuffix =
+    freshnessMinutes !== null ? ` · last trade ${formatAgeMinutes(freshnessMinutes)}` : '';
 
   return {
     badges: badges.slice(0, 3),
     isStale,
     freshnessMinutes,
     breakdown: {
-      total,
-      tier,
+      total: unified.score,
+      tier: unified.tier,
       factors: [
         {
-          label: 'Net Edge',
-          score: edgeScore,
-          max: 45,
-          detail: `${item.roiPct.toFixed(2)}% post-tax ROI (full 45 at ≥3%)`,
-        },
-        {
           label: 'Liquidity',
-          score: liqScore,
+          score: unified.liquidityScore,
           max: 35,
-          detail: `${item.volume24h.toLocaleString('en-US')} vol/24h (full 35 at ≥10M GP/day)`,
+          detail: `${item.volume1h.toLocaleString('en-US')}/1h · ${item.volume24h.toLocaleString('en-US')}/24h${freshnessSuffix}`,
         },
         {
-          label: 'Freshness',
-          score: freshScore,
-          max: 20,
+          label: 'ROI Quality',
+          score: unified.roiScore,
+          max: 30,
           detail:
-            freshnessMinutes !== null
-              ? `Last trade ${formatAgeMinutes(freshnessMinutes)} (full 20 at ≤5m)`
-              : 'Trade timestamp unavailable',
+            item.netMargin <= 0
+              ? 'Negative/zero post-tax margin (score capped at 0)'
+              : `${item.roiPct.toFixed(2)}% post-tax ROI (sweet spot 0.5%–15%)`,
+        },
+        {
+          label: '4h Capacity',
+          score: unified.profitScore,
+          max: 35,
+          detail:
+            unified.achievable4hProfit > 0
+              ? `~${formatGp(unified.achievable4hProfit)} achievable 4h profit`
+              : 'No positive 4h profit capacity',
         },
       ],
     },

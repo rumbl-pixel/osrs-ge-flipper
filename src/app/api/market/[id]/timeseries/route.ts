@@ -202,7 +202,7 @@ export async function GET(
   }
   const itemId = Number(id);
 
-  if (!Number.isSafeInteger(itemId) || itemId <= 0) {
+  if (!Number.isSafeInteger(itemId) || itemId <= 0 || itemId > 2_147_483_647) {
     return NextResponse.json({ error: 'Invalid item id' }, { status: 400 });
   }
 
@@ -240,7 +240,10 @@ export async function GET(
       }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to fetch timeseries';
-    return NextResponse.json({ error: message }, { status: 502 });
+    console.error(
+      `GET /api/market/${itemId}/timeseries failed:`,
+      err instanceof Error ? err.message : String(err)
+    );
+    return NextResponse.json({ error: 'Failed to fetch item timeseries' }, { status: 502 });
   }
 }

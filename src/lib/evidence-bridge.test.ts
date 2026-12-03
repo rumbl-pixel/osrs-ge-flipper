@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildPlanArgs,
+  buildSafeSubprocessEnv,
   EvidenceBridgeError,
   parsePlanJson,
   parsePlanMarkdown,
   parseSyncOutput,
   validatePlanRequest,
+  withEvidenceLock,
   type EvidencePlanRequest,
 } from './evidence-bridge.ts';
 
@@ -307,4 +309,40 @@ test('parseSyncOutput extracts sync counts and status lines', () => {
   assert.equal(parsed.profileStatus, 'synced');
   assert.ok(parsed.rawOutput && !parsed.rawOutput.includes('C:\\Users'));
   assert.ok(!parsed.rawOutput.includes('destination '));
+});
+
+test('buildSafeSubprocessEnv strips secret env vars and withEvidenceLock serializes concurrent runs', async () => {
+  const safeEnv = buildSafeSubprocessEnv({
+    PATH: '/usr/bin',
+    TEMP: '/tmp',
+    SUPABASE_SERVICE_ROLE_KEY: 'secret-service-role',
+    GEMINI_API_KEY: 'secret-gemini-key',
+    TRADES_INGEST_TOKEN: 'secret-ingest-token',
+    APP_ACCESS_KEY: 'secret-passcode',
+    APP_SESSION_SECRET: 'secret-hmac',
+  });
+
+  assert.equal(safeEnv.PATH, '/usr/bin');
+  assert.equal(safeEnv.TEMP, '/tmp');
+  assert.equal(safeEnv.PYTHONUTF8, '1');
+  assert.equal(safeEnv.PYTHONIOENCODING, 'utf-8');
+  assert.equal('SUPABASE_SERVICE_ROLE_KEY' in safeEnv, false);
+  assert.equal('GEMINI_API_KEY' in safeEnv, false);
+  assert.equal('TRADES_INGEST_TOKEN' in safeEnv, false);
+  assert.equal('APP_ACCESS_KEY' in safeEnv, false);
+  assert.equal('APP_SESSION_SECRET' in safeEnv, false);
+
+  const events: string[] = [];
+  await Promise.all([
+    withEvidenceLock(async () => {
+      events.push('start-1');
+      await new Promise((r) => setTimeout(r, 20));
+      events.push('end-1');
+    }),
+    withEvidenceLock(async () => {
+      events.push('start-2');
+      events.push('end-2');
+    }),
+  ]);
+  assert.deepEqual(events, ['start-1', 'end-1', 'start-2', 'end-2']);
 });

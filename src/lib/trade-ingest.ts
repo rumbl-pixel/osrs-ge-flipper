@@ -11,6 +11,59 @@ export const EXCHANGE_LOGGER_SOURCE_VERSION = 'exchange-logger@1.0';
 export const MOBILE_MANUAL_SOURCE_VERSION = 'mobile-manual@1.0';
 
 const GE_TAX_CAP_PER_ITEM = 5_000_000;
+export const MAX_PG_INT32 = 2_147_483_647;
+export const MAX_ACCOUNT_NAME_LEN = 64;
+export const MAX_ITEM_NAME_LEN = 128;
+export const MAX_CLIENT_REQUEST_ID_LEN = 128;
+const MAX_RAW_PAYLOAD_STRING_LEN = 256;
+
+const ALLOWED_RAW_PAYLOAD_KEYS = new Set([
+  'source',
+  'rsn',
+  'accountName',
+  'clientRequestId',
+  'side',
+  'state',
+  'slot',
+  'itemId',
+  'item',
+  'itemName',
+  'quantity',
+  'qty',
+  'max',
+  'totalQty',
+  'filledQty',
+  'unitPrice',
+  'price',
+  'offer',
+  'worth',
+  'spent',
+  'tax',
+  'taxExempt',
+  'taxExemptOverride',
+  'occurredAt',
+  'timestamp',
+  'date',
+  'time',
+  'tzOffset',
+]);
+
+function sanitizeTradeRawPayload(obj: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const key of ALLOWED_RAW_PAYLOAD_KEYS) {
+    if (!(key in obj)) continue;
+    const val = obj[key];
+    if (val === null || typeof val === 'boolean' || typeof val === 'number') {
+      clean[key] = val;
+    } else if (typeof val === 'string') {
+      clean[key] =
+        val.length > MAX_RAW_PAYLOAD_STRING_LEN
+          ? val.slice(0, MAX_RAW_PAYLOAD_STRING_LEN)
+          : val;
+    }
+  }
+  return clean;
+}
 
 const TERMINAL_STATES = {
   BOUGHT: 'buy',
@@ -55,15 +108,22 @@ export function verifyBearerToken(
   authHeader: string | null,
   expectedToken: string | undefined
 ): boolean {
-  if (!expectedToken || !authHeader?.startsWith('Bearer ')) {
+  if (!expectedToken || !authHeader) {
     return false;
   }
-  const providedBuf = Buffer.from(authHeader.slice(7), 'utf8');
-  const expectedBuf = Buffer.from(expectedToken, 'utf8');
-  if (providedBuf.length === 0 || providedBuf.length !== expectedBuf.length) {
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  if (!match) {
     return false;
   }
-  return timingSafeEqual(providedBuf, expectedBuf);
+  const provided = match[1].trim();
+  const expected = expectedToken.trim();
+  if (!provided || !expected) {
+    return false;
+  }
+  // Hash both values to fixed 32-byte digests so neither token content nor length leaks via timing
+  const providedHash = createHash('sha256').update(provided, 'utf8').digest();
+  const expectedHash = createHash('sha256').update(expected, 'utf8').digest();
+  return timingSafeEqual(providedHash, expectedHash);
 }
 
 function isNonNegSafeInt(v: unknown): v is number {
@@ -72,6 +132,10 @@ function isNonNegSafeInt(v: unknown): v is number {
 
 function isPosSafeInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+}
+
+function isPosPgInt32(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= MAX_PG_INT32;
 }
 
 function parseLogTimestamp(date: string, time: string, tzOffset: string): string | null {
@@ -111,6 +175,13 @@ function resolveAccountName(
 ): { ok: true; accountName: string } | { ok: false; error: string } {
   const rsn = typeof obj.rsn === 'string' ? obj.rsn.trim() : '';
   const accountName = typeof obj.accountName === 'string' ? obj.accountName.trim() : '';
+
+  if (rsn.length > MAX_ACCOUNT_NAME_LEN || accountName.length > MAX_ACCOUNT_NAME_LEN) {
+    return {
+      ok: false,
+      error: `rsn/accountName must be at most ${MAX_ACCOUNT_NAME_LEN} characters`,
+    };
+  }
 
   if (rsn && accountName && rsn !== accountName) {
     return { ok: false, error: 'Conflicting rsn and accountName values' };
@@ -154,14 +225,29 @@ export function normalizeTradePayload(raw: unknown): NormalizeTradeResult {
       taxExemptOverride,
     } = obj;
 
-    if (typeof clientRequestId !== 'string' || clientRequestId.trim().length < 8) {
-      return { kind: 'error', error: 'mobile_manual requires clientRequestId (min 8 chars)' };
+    if (
+      typeof clientRequestId !== 'string' ||
+      clientRequestId.trim().length < 8 ||
+      clientRequestId.trim().length > MAX_CLIENT_REQUEST_ID_LEN
+    ) {
+      return {
+        kind: 'error',
+        error: `mobile_manual requires clientRequestId (8–${MAX_CLIENT_REQUEST_ID_LEN} chars)`,
+      };
     }
     if (side !== 'buy' && side !== 'sell') {
       return { kind: 'error', error: 'side must be "buy" or "sell"' };
     }
-    if (!isPosSafeInt(itemId) || typeof itemName !== 'string' || !itemName.trim()) {
-      return { kind: 'error', error: 'Valid itemId and itemName are required' };
+    if (
+      !isPosPgInt32(itemId) ||
+      typeof itemName !== 'string' ||
+      !itemName.trim() ||
+      itemName.trim().length > MAX_ITEM_NAME_LEN
+    ) {
+      return {
+        kind: 'error',
+        error: `Valid 32-bit itemId and itemName (max ${MAX_ITEM_NAME_LEN} chars) are required`,
+      };
     }
     if (!isPosSafeInt(quantity) || !isNonNegSafeInt(unitPrice)) {
       return { kind: 'error', error: 'quantity (>0) and unitPrice (>=0) must be safe integers' };
@@ -221,7 +307,7 @@ export function normalizeTradePayload(raw: unknown): NormalizeTradeResult {
         net_total: netTotal,
         remaining_qty: quantity,
         occurred_at: occurredAtIso,
-        raw_payload: obj,
+        raw_payload: sanitizeTradeRawPayload(obj),
       },
     };
   }
@@ -256,9 +342,10 @@ export function normalizeTradePayload(raw: unknown): NormalizeTradeResult {
     if (
       !isNonNegSafeInt(slot) ||
       slot > 7 ||
-      !isPosSafeInt(itemId) ||
+      !isPosPgInt32(itemId) ||
       typeof itemName !== 'string' ||
       !itemName.trim() ||
+      itemName.trim().length > MAX_ITEM_NAME_LEN ||
       !isNonNegSafeInt(price)
     ) {
       return { kind: 'error', error: 'Invalid GE Terminal trade fields' };
@@ -359,7 +446,7 @@ export function normalizeTradePayload(raw: unknown): NormalizeTradeResult {
         net_total: netTotal,
         remaining_qty: filledQty,
         occurred_at: occurredAt,
-        raw_payload: obj,
+        raw_payload: sanitizeTradeRawPayload(obj),
       },
     };
   }
@@ -395,9 +482,10 @@ export function normalizeTradePayload(raw: unknown): NormalizeTradeResult {
     typeof time !== 'string' ||
     !isNonNegSafeInt(slot) ||
     slot > 7 ||
-    !isPosSafeInt(item) ||
+    !isPosPgInt32(item) ||
     typeof itemName !== 'string' ||
     !itemName.trim() ||
+    itemName.trim().length > MAX_ITEM_NAME_LEN ||
     !isNonNegSafeInt(worth) ||
     !isNonNegSafeInt(offer) ||
     !isNonNegSafeInt(tax)
@@ -484,7 +572,7 @@ export function normalizeTradePayload(raw: unknown): NormalizeTradeResult {
       net_total: netTotal,
       remaining_qty: qty,
       occurred_at: occurredAt,
-      raw_payload: obj,
+      raw_payload: sanitizeTradeRawPayload(obj),
     },
   };
 }

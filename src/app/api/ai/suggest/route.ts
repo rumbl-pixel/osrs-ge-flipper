@@ -9,6 +9,11 @@ import {
   type AiSuggestResponseWithTelemetry,
   type RawGeminiSuggestPayload,
 } from '@/lib/ai-advisor';
+import {
+  checkApiRateLimit,
+  enforceSensitiveRouteAuth,
+  getClientIp,
+} from '@/lib/auth';
 import { enrichMarketCandidates } from '@/lib/suggestion-learning';
 import type {
   AiSuggestRequest,
@@ -19,9 +24,19 @@ import type {
 import { fetchMarketSnapshot } from '@/lib/wiki-api';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_SUGGEST_CACHE_ENTRIES = 64;
+const GEMINI_TIMEOUT_MS = 25_000;
+
+const IP_REQUEST_LIMIT = 15;
+const IP_REQUEST_WINDOW_MS = 15 * 60 * 1000;
+const IP_GEMINI_CALL_LIMIT = 5;
+const IP_GEMINI_CALL_WINDOW_MS = 10 * 60 * 1000;
+const GLOBAL_GEMINI_CALL_LIMIT = 20;
+const GLOBAL_GEMINI_CALL_WINDOW_MS = 60 * 60 * 1000;
+
 const VALID_TIMEFRAMES = new Set<FlipTimeframe>(['active', '4h', '8h', '12h', 'overnight']);
 const VALID_RISKS = new Set<RiskProfile>(['safe', 'balanced', 'aggressive']);
 const VALID_MEMBERS = new Set<MembersFilter>(['all', 'members', 'f2p']);
@@ -50,15 +65,64 @@ function getDefaultModel(): string {
   return 'gemini-3.8-flash';
 }
 
+function bucketCashStackForCache(cashStack: number): number {
+  if (cashStack < 100_000) return Math.floor(cashStack / 10_000) * 10_000;
+  if (cashStack < 10_000_000) return Math.floor(cashStack / 100_000) * 100_000;
+  return Math.floor(cashStack / 1_000_000) * 1_000_000;
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function POST(req: NextRequest) {
+  const auth = await enforceSensitiveRouteAuth({ method: req.method, headers: req.headers });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.error, message: auth.message },
+      { status: auth.status, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
+  const clientIp = getClientIp(req.headers);
+  const reqRate = checkApiRateLimit('ai-suggest-req', clientIp, {
+    limit: IP_REQUEST_LIMIT,
+    windowMs: IP_REQUEST_WINDOW_MS,
+  });
+  if (!reqRate.allowed) {
+    return NextResponse.json(
+      {
+        error: 'RATE_LIMITED',
+        message: 'Too many AI suggestion requests. Please wait before trying again.',
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(reqRate.retryAfterSeconds),
+          'Cache-Control': 'private, no-store',
+        },
+      }
+    );
+  }
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json(
       {
         error: 'GEMINI_API_KEY_MISSING',
-        message: 'Add GEMINI_API_KEY to .env.local and restart the dev server.',
+        message: 'GEMINI_API_KEY is not configured on the server.',
       },
-      { status: 503 }
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
     );
   }
 
@@ -101,20 +165,65 @@ export async function POST(req: NextRequest) {
   }
 
   const model = getDefaultModel();
-  const cacheKey = `${model}|${cashStack}|${timeframe}|${riskProfile}|${members}`;
+  const cacheBucket = bucketCashStackForCache(cashStack);
+  const cacheKey = `${model}|${cacheBucket}|${timeframe}|${riskProfile}|${members}`;
   const now = Date.now();
 
   if (!forceRefresh) {
     const hit = suggestCache.get(cacheKey);
     if (hit && hit.expiresAt > now) {
-      return NextResponse.json({
-        ...hit.payload,
-        cached: true,
-        telemetry: hit.payload.telemetry
-          ? { ...hit.payload.telemetry, cacheStatus: 'HIT' }
-          : undefined,
-      });
+      return NextResponse.json(
+        {
+          ...hit.payload,
+          cached: true,
+          telemetry: hit.payload.telemetry
+            ? { ...hit.payload.telemetry, cacheStatus: 'HIT' }
+            : undefined,
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
     }
+  }
+
+  // Enforce strict uncached Gemini spend rate limits so forceRefresh or cashStack jitter cannot drain quota
+  const ipSpendRate = checkApiRateLimit('ai-suggest-spend-ip', clientIp, {
+    limit: IP_GEMINI_CALL_LIMIT,
+    windowMs: IP_GEMINI_CALL_WINDOW_MS,
+  });
+  if (!ipSpendRate.allowed) {
+    return NextResponse.json(
+      {
+        error: 'RATE_LIMITED',
+        message: 'Gemini refresh limit reached. Please wait a few minutes before regenerating.',
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(ipSpendRate.retryAfterSeconds),
+          'Cache-Control': 'private, no-store',
+        },
+      }
+    );
+  }
+
+  const globalSpendRate = checkApiRateLimit('ai-suggest-spend-global', 'global', {
+    limit: GLOBAL_GEMINI_CALL_LIMIT,
+    windowMs: GLOBAL_GEMINI_CALL_WINDOW_MS,
+  });
+  if (!globalSpendRate.allowed) {
+    return NextResponse.json(
+      {
+        error: 'RATE_LIMITED',
+        message: 'Hourly Gemini quota ceiling reached. Try again shortly.',
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(globalSpendRate.retryAfterSeconds),
+          'Cache-Control': 'private, no-store',
+        },
+      }
+    );
   }
 
   try {
@@ -148,30 +257,34 @@ export async function POST(req: NextRequest) {
     const candidateMap = new Map(candidates.map((c) => [c.id, c]));
     const client = new GoogleGenAI({ apiKey });
 
-    const interaction = await client.interactions.create({
-      model,
-      system_instruction: AI_SYSTEM_INSTRUCTION,
-      input: buildGeminiFlipPrompt(
-        candidates,
-        {
-          cashStack,
-          timeframe,
-          riskProfile,
-          members,
+    const interaction = await withTimeout(
+      client.interactions.create({
+        model,
+        system_instruction: AI_SYSTEM_INSTRUCTION,
+        input: buildGeminiFlipPrompt(
+          candidates,
+          {
+            cashStack,
+            timeframe,
+            riskProfile,
+            members,
+          },
+          {
+            byItemId: enrichedById,
+            telemetry: enriched.telemetry,
+            personalSummary: enriched.personalSummary,
+          }
+        ),
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: AI_SUGGESTION_JSON_SCHEMA,
         },
-        {
-          byItemId: enrichedById,
-          telemetry: enriched.telemetry,
-          personalSummary: enriched.personalSummary,
-        }
-      ),
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: AI_SUGGESTION_JSON_SCHEMA,
-      },
-    });
+      }),
+      GEMINI_TIMEOUT_MS,
+      'Gemini interactions.create'
+    );
 
     if (!interaction.output_text) {
       throw new Error('Gemini returned an empty response');
@@ -206,16 +319,21 @@ export async function POST(req: NextRequest) {
       payload,
     });
 
-    return NextResponse.json(payload);
+    return NextResponse.json(payload, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : 'Gemini request failed';
     console.error('POST /api/ai/suggest failed:', rawMsg);
+    const timedOut = rawMsg.includes('timed out');
     return NextResponse.json(
       {
-        error: 'AI_SUGGEST_FAILED',
-        message: 'Could not generate Gemini flip suggestions. Check API key/quota and try again.',
+        error: timedOut ? 'AI_SUGGEST_TIMEOUT' : 'AI_SUGGEST_FAILED',
+        message: timedOut
+          ? 'Gemini advisor timed out. Please try again.'
+          : 'Could not generate Gemini flip suggestions. Check API key/quota and try again.',
       },
-      { status: 502 }
+      { status: timedOut ? 504 : 502, headers: { 'Cache-Control': 'private, no-store' } }
     );
   }
 }

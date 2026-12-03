@@ -60,3 +60,38 @@ test('processNumericInputChange formats plain typed digits with commas', () => {
     rawNumeric: '1000000',
   });
 });
+
+test('parseShorthandNumber rejects overflow, Infinity, NaN, and disallowed negatives', () => {
+  assert.equal(parseShorthandNumber('1000000000t'), null);
+  assert.equal(parseShorthandNumber('99999999999999999999'), null);
+  assert.equal(parseShorthandNumber('Infinity'), null);
+  assert.equal(parseShorthandNumber('NaN'), null);
+  assert.equal(parseShorthandNumber('-5k'), null);
+  assert.equal(parseShorthandNumber('-5k', { allowNegative: true }), -5_000);
+  assert.equal(parseShorthandNumber('-2.5', { allowNegative: true, allowDecimal: true }), -2.5);
+});
+
+test('formatNumberWithCommas and processNumericInputChange prevent scientific-notation corruption', () => {
+  assert.equal(formatNumberWithCommas('1e+21'), '');
+  assert.equal(formatNumberWithCommas(1e21), '');
+  assert.equal(formatNumberWithCommas(Number.POSITIVE_INFINITY), '');
+  assert.equal(formatNumberWithCommas(Number.NaN), '');
+  assert.equal(formatNumberWithCommas('1e+6'), '1,000,000');
+
+  assert.deepEqual(processNumericInputChange('1e+21'), {
+    display: '',
+    rawNumeric: '',
+  });
+  assert.deepEqual(processNumericInputChange('Infinity'), {
+    display: '',
+    rawNumeric: '',
+  });
+  assert.deepEqual(processNumericInputChange('1000000000t'), {
+    display: '1,000,000,000',
+    rawNumeric: '1000000000',
+  });
+  assert.deepEqual(processNumericInputChange('99999999999999999999'), {
+    display: '999,999,999,999,999',
+    rawNumeric: '999999999999999',
+  });
+});

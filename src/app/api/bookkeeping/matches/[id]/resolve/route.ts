@@ -1,28 +1,37 @@
-import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceSensitiveRouteAuth } from '@/lib/auth';
 import {
   planMatchResolution,
   type OpenBuyLotRecord,
   type ResolveMatchAction,
   type ReviewableMatchRecord,
 } from '@/lib/match-resolution';
+import { getSupabaseAdmin } from '@/lib/supabase-fifo';
 
 export const runtime = 'nodejs';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !key) return null;
-  return createClient(url, key, { auth: { persistSession: false } });
+function isMissingRpcError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  if (err.code === 'PGRST202' || err.code === '42883') return true;
+  const msg = (err.message ?? '').toLowerCase();
+  return msg.includes('could not find the function') || msg.includes('does not exist');
 }
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await enforceSensitiveRouteAuth({ method: req.method, headers: req.headers });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.error, message: auth.message },
+      { status: auth.status, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
   const supabase = getSupabaseAdmin();
   if (!supabase) {
     return NextResponse.json(
@@ -75,10 +84,65 @@ export async function POST(
     );
   }
 
+  // Primary path: atomic Postgres RPC (SELECT ... FOR UPDATE + advisory lock)
+  if (typeof supabase.rpc === 'function') {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('resolve_trade_match', {
+      p_match_id: id,
+      p_action: action.action,
+      p_buy_unit_price: action.action === 'manual_buy_price' ? action.buyUnitPrice : null,
+      p_buy_transaction_id: action.action === 'link_buy' ? action.buyTransactionId : null,
+    });
+
+    if (!rpcErr && rpcData && typeof rpcData === 'object') {
+      const result = rpcData as {
+        ok?: boolean;
+        statusCode?: number;
+        error?: string;
+        resolvedId?: string;
+        status?: string;
+        remainderCreated?: boolean;
+      };
+      if (!result.ok) {
+        const statusCode =
+          result.statusCode === 400 || result.statusCode === 404 || result.statusCode === 409
+            ? result.statusCode
+            : 400;
+        return NextResponse.json(
+          { error: result.error ?? 'Could not resolve match' },
+          { status: statusCode, headers: { 'Cache-Control': 'private, no-store' } }
+        );
+      }
+      return NextResponse.json(
+        {
+          ok: true,
+          resolvedId: result.resolvedId ?? id,
+          status: result.status,
+          remainderCreated: Boolean(result.remainderCreated),
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    if (rpcErr && !isMissingRpcError(rpcErr)) {
+      console.error('resolve_trade_match RPC failed:', rpcErr.message);
+      return NextResponse.json(
+        { error: 'Failed to resolve match record' },
+        { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    if (rpcErr) {
+      console.warn(
+        'resolve_trade_match RPC not found (apply migration 0003_atomic_fifo_and_hardening.sql); falling back to optimistic-locked JS resolution.'
+      );
+    }
+  }
+
+  // Fallback path (only if migration 0003 is not yet applied) with optimistic locking on buy lot
   const { data: matchRow, error: fetchErr } = await supabase
     .from('trade_matches')
     .select(
-      'id, account_name, item_id, item_name, sell_transaction_id, quantity, sell_gross_total, tax_total, sell_net_total, status, closed_at'
+      'id, account_name, item_id, item_name, sell_transaction_id, quantity, sell_gross_total, tax_total, sell_net_total, status, review_reason, closed_at'
     )
     .eq('id', id)
     .single();
@@ -140,6 +204,38 @@ export async function POST(
     return NextResponse.json({ error: msg }, { status: 400 });
   }
 
+  // Acquire buy-lot decrement FIRST with optimistic CAS lock (.eq('remaining_qty', ...))
+  // so concurrent link_buy calls cannot double-allocate the same buy lot.
+  if (action.action === 'link_buy' && plan.buyLotRemainingQty !== null && openBuyLot) {
+    const { data: buyUpdRows, error: buyUpdErr } = await supabase
+      .from('transactions')
+      .update({ remaining_qty: plan.buyLotRemainingQty })
+      .eq('id', action.buyTransactionId)
+      .eq('remaining_qty', openBuyLot.remainingQty)
+      .select('id');
+
+    if (buyUpdErr) {
+      console.error('buy lot remaining_qty update failed:', buyUpdErr.message);
+      return NextResponse.json({ error: 'Failed to update buy lot remaining_qty' }, { status: 500 });
+    }
+    if (!buyUpdRows || buyUpdRows.length === 0) {
+      return NextResponse.json(
+        { error: 'Buy lot was modified concurrently; refresh and try again' },
+        { status: 409 }
+      );
+    }
+  }
+
+  const restoreBuyLot = async () => {
+    if (action.action === 'link_buy' && openBuyLot) {
+      await supabase
+        .from('transactions')
+        .update({ remaining_qty: openBuyLot.remainingQty })
+        .eq('id', action.buyTransactionId)
+        .eq('remaining_qty', plan.buyLotRemainingQty);
+    }
+  };
+
   const { data: updatedRows, error: updateErr } = await supabase
     .from('trade_matches')
     .update(plan.targetUpdate)
@@ -149,10 +245,12 @@ export async function POST(
 
   if (updateErr) {
     console.error('trade_matches resolve update failed:', updateErr.message);
+    await restoreBuyLot();
     return NextResponse.json({ error: 'Failed to update match record' }, { status: 500 });
   }
 
   if (!updatedRows || updatedRows.length === 0) {
+    await restoreBuyLot();
     return NextResponse.json(
       { error: 'Match was already resolved by another request' },
       { status: 409 }
@@ -165,25 +263,34 @@ export async function POST(
       .insert(plan.remainderInsert);
     if (remErr) {
       console.error('trade_matches remainder insert failed:', remErr.message);
+      // Best-effort revert to needs_review + restore buy lot
+      await supabase
+        .from('trade_matches')
+        .update({
+          status: 'needs_review',
+          buy_transaction_id: null,
+          buy_cost_total: null,
+          quantity: reviewMatch.quantity,
+          sell_gross_total: reviewMatch.sellGrossTotal,
+          tax_total: reviewMatch.taxTotal,
+          sell_net_total: reviewMatch.sellNetTotal,
+          opened_at: null,
+          review_reason: matchRow.review_reason ?? 'unmatched_sell',
+          resolved_at: null,
+        })
+        .eq('id', id);
+      await restoreBuyLot();
       return NextResponse.json({ error: 'Failed to create remainder review item' }, { status: 500 });
     }
   }
 
-  if (action.action === 'link_buy' && plan.buyLotRemainingQty !== null) {
-    const { error: buyUpdErr } = await supabase
-      .from('transactions')
-      .update({ remaining_qty: plan.buyLotRemainingQty })
-      .eq('id', action.buyTransactionId);
-    if (buyUpdErr) {
-      console.error('buy lot remaining_qty update failed:', buyUpdErr.message);
-      return NextResponse.json({ error: 'Failed to update buy lot remaining_qty' }, { status: 500 });
-    }
-  }
-
-  return NextResponse.json({
-    ok: true,
-    resolvedId: id,
-    status: plan.targetUpdate.status,
-    remainderCreated: Boolean(plan.remainderInsert),
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      resolvedId: id,
+      status: plan.targetUpdate.status,
+      remainderCreated: Boolean(plan.remainderInsert),
+    },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
 }

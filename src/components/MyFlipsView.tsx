@@ -102,13 +102,25 @@ export function MyFlipsView({
     };
   }, [loadLedger]);
 
+  const isConfigured = data?.configured !== false;
+
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || !isConfigured) return;
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       loadLedger(true);
     }, 10_000);
-    return () => clearInterval(timer);
-  }, [autoRefresh, loadLedger]);
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        loadLedger(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [autoRefresh, isConfigured, loadLedger]);
 
   const isFiltered = activeAccount !== 'all';
   const totalSummary = data?.totalSummary;

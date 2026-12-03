@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceSensitiveRouteAuth } from '@/lib/auth';
 import {
   EvidenceBridgeError,
   readEvidenceStatus,
@@ -15,32 +16,84 @@ let lastPlanCache: EvidencePlanResponse | null = null;
 const SERVERLESS_UNAVAILABLE_ERROR =
   'Evidence Bot requires the local Python engine (not available on Vercel serverless).';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await enforceSensitiveRouteAuth({ method: req.method, headers: req.headers });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { ok: false, error: auth.error, message: auth.message },
+      { status: auth.status, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
   try {
     const status = readEvidenceStatus();
     if (!status.repoReady) {
       return NextResponse.json(
-        { ok: false, error: SERVERLESS_UNAVAILABLE_ERROR },
-        { status: 503 }
+        {
+          ok: false,
+          error: SERVERLESS_UNAVAILABLE_ERROR,
+          message: SERVERLESS_UNAVAILABLE_ERROR,
+        },
+        { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
       );
     }
-    return NextResponse.json({
-      ok: true,
-      status,
-      lastPlan: lastPlanCache,
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        status,
+        lastPlan: lastPlanCache,
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to inspect Evidence Flipper status';
-    return NextResponse.json({ ok: false, error: 'STATUS_FAILED', message }, { status: 500 });
+    console.error(
+      'GET /api/evidence/plan status check failed:',
+      err instanceof Error ? err.message : String(err)
+    );
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'STATUS_FAILED',
+        message: 'Failed to inspect Evidence Flipper status.',
+      },
+      { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+    );
   }
 }
 
 export async function POST(req: NextRequest) {
-  const status = readEvidenceStatus();
-  if (!status.repoReady) {
+  const auth = await enforceSensitiveRouteAuth({ method: req.method, headers: req.headers });
+  if (!auth.ok) {
     return NextResponse.json(
-      { ok: false, error: SERVERLESS_UNAVAILABLE_ERROR },
-      { status: 503 }
+      { ok: false, error: auth.error, message: auth.message },
+      { status: auth.status, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
+  try {
+    const status = readEvidenceStatus();
+    if (!status.repoReady) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: SERVERLESS_UNAVAILABLE_ERROR,
+          message: SERVERLESS_UNAVAILABLE_ERROR,
+        },
+        { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+  } catch (err) {
+    console.error(
+      'POST /api/evidence/plan status check failed:',
+      err instanceof Error ? err.message : String(err)
+    );
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'STATUS_FAILED',
+        message: 'Failed to inspect Evidence Flipper status.',
+      },
+      { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
     );
   }
 
@@ -66,15 +119,35 @@ export async function POST(req: NextRequest) {
   try {
     const plan = await runEvidencePlan(body);
     lastPlanCache = plan;
-    return NextResponse.json(plan);
+    return NextResponse.json(plan, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (err) {
     if (err instanceof EvidenceBridgeError) {
+      // Return client-safe validation/400/503 errors verbatim; sanitize raw subprocess 5xx errors
+      const safeMessage =
+        err.statusCode < 500 || err.statusCode === 503
+          ? err.message
+          : 'Evidence planner execution failed. Check local server logs for details.';
+      if (err.statusCode >= 500) {
+        console.error(`POST /api/evidence/plan [${err.code}]:`, err.message);
+      }
       return NextResponse.json(
-        { ok: false, error: err.code, message: err.message },
-        { status: err.statusCode }
+        { ok: false, error: err.code, message: safeMessage },
+        { status: err.statusCode, headers: { 'Cache-Control': 'private, no-store' } }
       );
     }
-    const message = err instanceof Error ? err.message : 'Failed to generate Evidence Flipper plan';
-    return NextResponse.json({ ok: false, error: 'PLAN_FAILED', message }, { status: 502 });
+    console.error(
+      'POST /api/evidence/plan failed:',
+      err instanceof Error ? err.message : String(err)
+    );
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'PLAN_FAILED',
+        message: 'Failed to generate Evidence Flipper plan. Check server logs.',
+      },
+      { status: 502, headers: { 'Cache-Control': 'private, no-store' } }
+    );
   }
 }

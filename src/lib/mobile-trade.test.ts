@@ -203,4 +203,42 @@ test('parseMobileQuickLogInput rejects invalid inputs', () => {
       }),
     /unitPrice/i
   );
+
+  assert.throws(
+    () =>
+      parseMobileQuickLogInput({
+        clientRequestId: 'valid-uuid-1234',
+        side: 'buy',
+        itemId: 2_147_483_648,
+        itemName: 'Whip',
+        quantity: 1,
+        unitPrice: 100,
+      }),
+    /32-bit/i
+  );
+
+  assert.throws(
+    () =>
+      parseMobileQuickLogInput({
+        clientRequestId: 'valid-uuid-1234',
+        accountName: 'a'.repeat(65),
+        side: 'buy',
+        itemId: 4151,
+        itemName: 'Whip',
+        quantity: 1,
+        unitPrice: 100,
+      }),
+    /accountName/i
+  );
+
+  const sanitized = parseMobileQuickLogInput({
+    clientRequestId: 'valid-uuid-5678',
+    side: 'buy',
+    itemId: 4151,
+    itemName: 'Abyssal whip',
+    quantity: 1,
+    unitPrice: 1_500_000,
+    untrustedBlob: 'x'.repeat(5000),
+  });
+  assert.equal('untrustedBlob' in sanitized.rawEvent.raw_payload, false);
 });

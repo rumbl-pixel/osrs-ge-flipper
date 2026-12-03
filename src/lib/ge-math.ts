@@ -26,20 +26,20 @@ export function calculateGeTaxPerItem(sellPrice: number, itemId?: number): numbe
  * Net profit per flipped item when buying at `buyPrice` (Wiki `low`)
  * and selling at `sellPrice` (Wiki `high`), after 2% GE sell tax.
  */
-export function calculateNetMargin(buyPrice: number, sellPrice: number): number {
+export function calculateNetMargin(buyPrice: number, sellPrice: number, itemId?: number): number {
   if (!Number.isFinite(buyPrice) || !Number.isFinite(sellPrice) || buyPrice <= 0 || sellPrice <= 0) {
     return 0;
   }
-  const tax = calculateGeTaxPerItem(sellPrice);
+  const tax = calculateGeTaxPerItem(sellPrice, itemId);
   return sellPrice - tax - buyPrice;
 }
 
 /**
  * Net Return on Investment (%) relative to buyPrice.
  */
-export function calculateRoiPercent(buyPrice: number, sellPrice: number): number {
+export function calculateRoiPercent(buyPrice: number, sellPrice: number, itemId?: number): number {
   if (!Number.isFinite(buyPrice) || buyPrice <= 0) return 0;
-  const netMargin = calculateNetMargin(buyPrice, sellPrice);
+  const netMargin = calculateNetMargin(buyPrice, sellPrice, itemId);
   return (netMargin / buyPrice) * 100;
 }
 
@@ -52,50 +52,99 @@ export interface FlipScoreInput {
   buyPrice: number;
 }
 
+export interface FlipScoreBreakdown {
+  score: number;
+  tier: FlipTier;
+  liquidityScore: number;
+  roiScore: number;
+  profitScore: number;
+  achievable4hProfit: number;
+}
+
 /**
- * Scores a flip from 0 to 100 based on positive net margin, liquidity,
- * realistic ROI range, and 4h buy-limit profit potential.
+ * Unified OSRS flip scorer (0–100) with transparent 3-factor breakdown:
+ * - Liquidity (0..35): 1h velocity + 24h depth
+ * - ROI Quality (0..30): sweet spot 0.5%–15%, penalizes slivers and illiquid spikes
+ * - 4h Profit Capacity (0..35): liquidity-capped 4h buy-limit profit potential
+ *
+ * Non-positive net margin or zero volume always yields score 0 ('Thin').
  */
-export function calculateFlipScore(input: FlipScoreInput): { score: number; tier: FlipTier } {
+export function calculateFlipScoreBreakdown(input: FlipScoreInput): FlipScoreBreakdown {
   const { netMargin, roiPct, volume1h, volume24h, buyLimit, buyPrice } = input;
 
-  if (netMargin <= 0 || buyPrice <= 0 || volume24h <= 0) {
-    return { score: 0, tier: 'Thin' };
+  if (
+    !Number.isFinite(netMargin) ||
+    !Number.isFinite(buyPrice) ||
+    !Number.isFinite(volume24h) ||
+    netMargin <= 0 ||
+    buyPrice <= 0 ||
+    volume24h <= 0
+  ) {
+    return {
+      score: 0,
+      tier: 'Thin',
+      liquidityScore: 0,
+      roiScore: 0,
+      profitScore: 0,
+      achievable4hProfit: 0,
+    };
   }
+
+  const safeVol1h = Number.isFinite(volume1h) && volume1h > 0 ? volume1h : 0;
+  const safeRoi = Number.isFinite(roiPct) ? roiPct : 0;
 
   // 1. Liquidity score (0..35): combines 1h velocity and 24h depth
-  const vol1hScore = Math.min(20, (Math.log10(Math.max(1, volume1h) + 1) / 4.2) * 20);
+  const vol1hScore = Math.min(20, (Math.log10(Math.max(1, safeVol1h) + 1) / 4.2) * 20);
   const vol24hScore = Math.min(15, (Math.log10(Math.max(1, volume24h) + 1) / 5.2) * 15);
-  const liquidityScore = vol1hScore + vol24hScore;
+  const liquidityScore = Math.max(0, Math.min(35, Math.round(vol1hScore + vol24hScore)));
 
-  // 2. ROI quality (0..30): sweet spot 0.5% - 15%; penalize tiny slivers and absurd illiquid spikes (>60%)
-  let roiScore = 0;
-  if (roiPct >= 0.5 && roiPct <= 15) {
-    roiScore = 16 + Math.min(14, (roiPct / 10) * 14);
-  } else if (roiPct > 15 && roiPct <= 40) {
-    roiScore = 24 - ((roiPct - 15) / 25) * 10;
-  } else if (roiPct > 40) {
-    roiScore = Math.max(4, 14 - (roiPct - 40) / 10);
+  // 2. ROI quality (0..30): sweet spot 0.5% - 15%; penalize tiny slivers and absurd illiquid spikes (>40%)
+  let rawRoiScore = 0;
+  if (safeRoi >= 0.5 && safeRoi <= 15) {
+    rawRoiScore = 16 + Math.min(14, (safeRoi / 10) * 14);
+  } else if (safeRoi > 15 && safeRoi <= 40) {
+    rawRoiScore = 24 - ((safeRoi - 15) / 25) * 10;
+  } else if (safeRoi > 40) {
+    rawRoiScore = Math.max(4, 14 - (safeRoi - 40) / 10);
   } else {
-    roiScore = Math.max(0, (roiPct / 0.5) * 12);
+    rawRoiScore = Math.max(0, (safeRoi / 0.5) * 12);
   }
+  const roiScore = Math.max(0, Math.min(30, Math.round(rawRoiScore)));
 
   // 3. 4h profit / GP capacity score (0..35): estimates achievable 4h profit capped by liquidity
   const effectiveQty = Math.min(
-    buyLimit && buyLimit > 0 ? buyLimit : Math.max(1, volume1h * 2),
+    buyLimit && buyLimit > 0 ? buyLimit : Math.max(1, safeVol1h * 2),
     Math.max(1, Math.floor(volume24h * 0.25))
   );
   const achievable4hProfit = Math.max(1, netMargin * effectiveQty);
-  const profitScore = Math.min(35, (Math.log10(achievable4hProfit) / 7.3) * 35);
+  const profitScore = Math.max(
+    0,
+    Math.min(35, Math.round((Math.log10(achievable4hProfit) / 7.3) * 35))
+  );
 
-  const rawScore = liquidityScore + roiScore + profitScore;
-  const score = Math.max(0, Math.min(100, Math.round(rawScore)));
+  const score = Math.max(0, Math.min(100, liquidityScore + roiScore + profitScore));
 
   let tier: FlipTier = 'Thin';
   if (score >= 80) tier = 'Prime';
   else if (score >= 62) tier = 'Strong';
   else if (score >= 42) tier = 'Solid';
 
+  return {
+    score,
+    tier,
+    liquidityScore,
+    roiScore,
+    profitScore,
+    achievable4hProfit,
+  };
+}
+
+/**
+ * Scores a flip from 0 to 100 based on positive net margin, liquidity,
+ * realistic ROI range, and 4h buy-limit profit potential.
+ */
+export function calculateFlipScore(input: FlipScoreInput): { score: number; tier: FlipTier } {
+  const { score, tier } = calculateFlipScoreBreakdown(input);
   return { score, tier };
 }
 

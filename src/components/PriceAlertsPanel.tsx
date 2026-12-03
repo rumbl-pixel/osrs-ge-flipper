@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Bell,
   BellRing,
@@ -18,13 +18,6 @@ import {
 import { FormattedNumberInput } from '@/components/FormattedNumberInput';
 import { formatGp, getWikiIconUrl } from '@/lib/ge-math';
 import {
-  evaluateAlerts,
-  loadDiscordWebhook,
-  loadIgnoredItemIds,
-  loadPriceAlerts,
-  saveDiscordWebhook,
-  saveIgnoredItemIds,
-  savePriceAlerts,
   sendDiscordAlert,
   type PriceAlert,
   type PriceAlertDirection,
@@ -33,15 +26,25 @@ import type { MarketItem } from '@/lib/types';
 
 export interface PriceAlertsPanelProps {
   items: MarketItem[];
+  alerts: PriceAlert[];
+  webhookUrl: string;
+  ignoredIds: number[];
+  onAlertsChange: (next: PriceAlert[]) => void;
+  onWebhookChange: (nextUrl: string) => void;
+  onIgnoredIdsChange: (next: number[]) => void;
   onSelectItemId: (id: number) => void;
 }
 
-export function PriceAlertsPanel({ items, onSelectItemId }: PriceAlertsPanelProps) {
-  const [alerts, setAlerts] = useState<PriceAlert[]>([]);
-  const [webhookUrl, setWebhookUrl] = useState('');
-  const [ignoredIds, setIgnoredIds] = useState<number[]>([]);
-  const [hydrated, setHydrated] = useState(false);
-
+export function PriceAlertsPanel({
+  items,
+  alerts,
+  webhookUrl,
+  ignoredIds,
+  onAlertsChange,
+  onWebhookChange,
+  onIgnoredIdsChange,
+  onSelectItemId,
+}: PriceAlertsPanelProps) {
   // New alert form state
   const [itemQuery, setItemQuery] = useState('');
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
@@ -55,14 +58,6 @@ export function PriceAlertsPanel({ items, onSelectItemId }: PriceAlertsPanelProp
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [testingFire, setTestingFire] = useState(false);
 
-  // Hydrate from localStorage on mount
-  useEffect(() => {
-    setAlerts(loadPriceAlerts());
-    setWebhookUrl(loadDiscordWebhook());
-    setIgnoredIds(loadIgnoredItemIds());
-    setHydrated(true);
-  }, []);
-
   const itemsById = useMemo(() => {
     const map = new Map<number, MarketItem>();
     for (const item of items) {
@@ -70,46 +65,6 @@ export function PriceAlertsPanel({ items, onSelectItemId }: PriceAlertsPanelProp
     }
     return map;
   }, [items]);
-
-  // Evaluate active alerts whenever market items update
-  useEffect(() => {
-    if (!hydrated || items.length === 0 || alerts.length === 0) return;
-    const newlyTriggered = evaluateAlerts(alerts, items);
-    if (newlyTriggered.length === 0) return;
-
-    const triggeredSet = new Set(newlyTriggered.map((a) => a.id));
-    const nowIso = new Date().toISOString();
-    const updated = alerts.map((alert) =>
-      triggeredSet.has(alert.id) ? { ...alert, triggeredAt: nowIso } : alert
-    );
-    setAlerts(updated);
-    savePriceAlerts(updated);
-
-    for (const alert of newlyTriggered) {
-      const liveItem = itemsById.get(alert.itemId);
-      const livePrice =
-        alert.direction === 'BELOW' ? liveItem?.buyPrice ?? 0 : liveItem?.sellPrice ?? 0;
-      const msg = `GE Terminal Alert: ${alert.itemName} hit ${alert.direction} ${formatGp(
-        alert.targetPrice
-      )} (live: ${formatGp(livePrice)})`;
-
-      if (
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        window.Notification.permission === 'granted'
-      ) {
-        try {
-          new window.Notification('GE Terminal Price Alert', { body: msg });
-        } catch {
-          // ignore notification constructor errors
-        }
-      }
-
-      if (webhookUrl.trim()) {
-        void sendDiscordAlert(webhookUrl, msg);
-      }
-    }
-  }, [hydrated, items, alerts, itemsById, webhookUrl]);
 
   const alertItemMatches = useMemo(() => {
     const q = itemQuery.trim().toLowerCase();
@@ -163,8 +118,7 @@ export function PriceAlertsPanel({ items, onSelectItemId }: PriceAlertsPanelProp
     };
 
     const updated = [nextAlert, ...alerts];
-    setAlerts(updated);
-    savePriceAlerts(updated);
+    onAlertsChange(updated);
     setItemQuery('');
     setSelectedItemId(null);
     setTargetPriceStr('');
@@ -174,31 +128,23 @@ export function PriceAlertsPanel({ items, onSelectItemId }: PriceAlertsPanelProp
   };
 
   const handleDeleteAlert = (id: string) => {
-    const updated = alerts.filter((a) => a.id !== id);
-    setAlerts(updated);
-    savePriceAlerts(updated);
+    onAlertsChange(alerts.filter((a) => a.id !== id));
   };
 
   const handleResetAlert = (id: string) => {
-    const updated = alerts.map((a) => (a.id === id ? { ...a, triggeredAt: null } : a));
-    setAlerts(updated);
-    savePriceAlerts(updated);
+    onAlertsChange(alerts.map((a) => (a.id === id ? { ...a, triggeredAt: null } : a)));
   };
 
   const handleClearTriggered = () => {
-    const updated = alerts.filter((a) => a.triggeredAt === null);
-    setAlerts(updated);
-    savePriceAlerts(updated);
+    onAlertsChange(alerts.filter((a) => a.triggeredAt === null));
   };
 
   const handleClearAllAlerts = () => {
-    setAlerts([]);
-    savePriceAlerts([]);
+    onAlertsChange([]);
   };
 
   const handleWebhookChange = (nextUrl: string) => {
-    setWebhookUrl(nextUrl);
-    saveDiscordWebhook(nextUrl);
+    onWebhookChange(nextUrl);
   };
 
   const handleTestFire = async () => {
@@ -237,16 +183,12 @@ export function PriceAlertsPanel({ items, onSelectItemId }: PriceAlertsPanelProp
 
   const handleAddIgnoredItem = (itemId: number) => {
     if (ignoredIds.includes(itemId)) return;
-    const updated = [itemId, ...ignoredIds];
-    setIgnoredIds(updated);
-    saveIgnoredItemIds(updated);
+    onIgnoredIdsChange([itemId, ...ignoredIds]);
     setIgnoreQuery('');
   };
 
   const handleRemoveIgnoredItem = (itemId: number) => {
-    const updated = ignoredIds.filter((id) => id !== itemId);
-    setIgnoredIds(updated);
-    saveIgnoredItemIds(updated);
+    onIgnoredIdsChange(ignoredIds.filter((id) => id !== itemId));
   };
 
   const activeCount = alerts.filter((a) => a.triggeredAt === null).length;
@@ -406,7 +348,7 @@ export function PriceAlertsPanel({ items, onSelectItemId }: PriceAlertsPanelProp
             <button
               type="button"
               onClick={handleAddAlert}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-btn)] bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-[var(--accent-fg)] transition hover:opacity-90"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-btn)] bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-[var(--accent-text)] transition hover:opacity-90"
             >
               <Plus className="h-3.5 w-3.5" />
               Add Price Alert

@@ -200,3 +200,48 @@ test('parseFlippingUtilitiesAccountJson falls back to deterministic hash when uu
     second.offers[0].rawEvent.external_event_id
   );
 });
+
+test('parseFlippingUtilitiesAccountJson rejects >32-bit itemId and sanitizes raw_payload', () => {
+  const parsed = parseFlippingUtilitiesAccountJson(
+    {
+      trades: [
+        {
+          id: 4151,
+          name: 'Abyssal whip',
+          h: {
+            sO: [
+              {
+                uuid: 'overflow-offer',
+                b: true,
+                id: 2_147_483_648,
+                cQIT: 1,
+                tQIT: 1,
+                p: 100,
+                t: '2026-01-01T00:00:00Z',
+                s: 0,
+                st: 'BOUGHT',
+              },
+              {
+                uuid: 'clean-offer',
+                b: true,
+                id: 4151,
+                cQIT: 1,
+                tQIT: 1,
+                p: 1_500_000,
+                t: '2026-01-01T00:00:00Z',
+                s: 0,
+                st: 'BOUGHT',
+                unwantedLargeField: 'z'.repeat(10_000),
+              },
+            ],
+          },
+        },
+      ],
+    },
+    { accountName: 'main' }
+  );
+
+  assert.equal(parsed.offers.length, 1);
+  assert.equal(parsed.skippedMalformed, 1);
+  assert.equal('unwantedLargeField' in parsed.offers[0].rawEvent.raw_payload, false);
+});

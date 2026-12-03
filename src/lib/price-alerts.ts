@@ -29,13 +29,18 @@ export function loadPriceAlerts(): PriceAlert[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (entry): entry is PriceAlert =>
-        entry &&
+        Boolean(entry) &&
         typeof entry === 'object' &&
         typeof entry.id === 'string' &&
+        entry.id.trim().length > 0 &&
         typeof entry.itemId === 'number' &&
+        Number.isInteger(entry.itemId) &&
+        entry.itemId > 0 &&
         typeof entry.itemName === 'string' &&
         (entry.direction === 'ABOVE' || entry.direction === 'BELOW') &&
         typeof entry.targetPrice === 'number' &&
+        Number.isFinite(entry.targetPrice) &&
+        entry.targetPrice > 0 &&
         typeof entry.createdAt === 'string' &&
         (entry.triggeredAt === null || typeof entry.triggeredAt === 'string')
     );
