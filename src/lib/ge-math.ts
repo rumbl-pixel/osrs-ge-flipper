@@ -1,8 +1,6 @@
 import { calculateGeTax } from '../config/ge-tax-rules.ts';
 import type { FlipTier } from './types.ts';
 
-export const GE_TAX_RATE = 0.02;
-export const GE_TAX_CAP_PER_ITEM = 5_000_000;
 export const GE_TAX_EXEMPT_UNDER = 50;
 
 /**

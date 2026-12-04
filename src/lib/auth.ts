@@ -402,10 +402,6 @@ export function checkApiRateLimit(
   return globalRateLimiter.check(`${namespace}:${clientKey}`, opts);
 }
 
-export function clearApiRateLimits(): void {
-  globalRateLimiter.clear();
-}
-
 export interface RouteAuthCheckResult {
   ok: true;
   mode: 'session' | 'bearer' | 'local_dev';

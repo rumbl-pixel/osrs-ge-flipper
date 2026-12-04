@@ -15,19 +15,6 @@ export type OsrsCategory =
   | 'Supplies'
   | 'Other';
 
-export const OSRS_CATEGORIES: readonly OsrsCategory[] = [
-  'Runes',
-  'Arrows',
-  'Bolts',
-  'Herblore',
-  'PvM / Gear',
-  'Bars',
-  'Fletching',
-  'Ores',
-  'Supplies',
-  'Other',
-] as const;
-
 export const CATEGORY_COLORS: Record<OsrsCategory, string> = {
   Runes: '#6366f1',
   Arrows: '#f59e0b',

@@ -289,15 +289,6 @@ export function matchesFilterSpec(
   return true;
 }
 
-/** Convenience: does this item match *any* of the given specs? */
-export function matchesAnySpec(
-  item: MarketItem,
-  specs: readonly FilterSpec[],
-  ctx: FilterContext = {}
-): boolean {
-  return specs.some((spec) => matchesFilterSpec(item, spec, ctx));
-}
-
 // ---------------------------------------------------------------------------
 // Sorting
 // ---------------------------------------------------------------------------

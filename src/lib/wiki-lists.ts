@@ -397,15 +397,8 @@ export const DEFAULT_PINNED_SCREENERS: readonly WikiListId[] = [
   'high_volume',
 ] as const;
 
-export const DEFAULT_NATURE_RUNE_PRICE_VALUE = DEFAULT_NATURE_RUNE_PRICE;
-
 export function getWikiListDef(listId: WikiListId): WikiListDef {
   return WIKI_LIST_DEFS.find((def) => def.id === listId) ?? WIKI_LIST_DEFS[0];
-}
-
-/** Returns every screener belonging to a family, preserving declaration order. */
-export function getWikiListsByFamily(family: ScreenerFamilyId): WikiListDef[] {
-  return WIKI_LIST_DEFS.filter((def) => def.family === family);
 }
 
 export function isItemTaxExempt(item: Pick<MarketItem, 'id' | 'sellPrice'>): boolean {

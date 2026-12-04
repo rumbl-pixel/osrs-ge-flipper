@@ -6,18 +6,6 @@ export const MAX_ACCOUNT_NAME_LEN = 64;
 export const MAX_ITEM_NAME_LEN = 128;
 export const MAX_CLIENT_REQUEST_ID_LEN = 128;
 
-export interface MobileTradeInput {
-  clientRequestId: string;
-  accountName?: string;
-  side: 'buy' | 'sell';
-  itemId: number;
-  itemName: string;
-  quantity: number;
-  unitPrice: number;
-  occurredAt?: string;
-  taxExemptOverride?: boolean;
-}
-
 export interface ParsedMobileTrade {
   rawEvent: {
     external_event_id: string;

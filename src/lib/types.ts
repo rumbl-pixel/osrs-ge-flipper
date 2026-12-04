@@ -105,12 +105,6 @@ export interface TimeseriesPoint {
   lowPriceVolume: number;
 }
 
-export interface TimeseriesResponse {
-  itemId: number;
-  timestep: TimeseriesTimestep;
-  points: TimeseriesPoint[];
-}
-
 export type FlipTimeframe = 'active' | '4h' | '8h' | '12h' | 'overnight';
 
 export type RiskProfile = 'safe' | 'balanced' | 'aggressive';

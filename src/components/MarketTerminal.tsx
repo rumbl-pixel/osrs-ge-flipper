@@ -104,6 +104,8 @@ import { MyFlipsView } from './MyFlipsView';
 import { NextSuggestionCard } from './NextSuggestionCard';
 import { PriceAlertsPanel } from './PriceAlertsPanel';
 import { SettingsPanel } from './SettingsPanel';
+import { SignedOutSignIn } from './SignedOutSignIn';
+import { BTN_QUIET, BTN_SECONDARY } from './ui';
 
 const WATCHLIST_STORAGE_KEY = 'osrs_ge_watchlist_v1';
 const AI_ENABLED_STORAGE_KEY = 'osrs_ge_ai_enabled_v1';
@@ -1331,15 +1333,7 @@ export function MarketTerminal() {
               >
                 Clean
               </button>
-              {isSignedOutPublic && (
-                <a
-                  href="/login?next=/"
-                  className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2 py-1 text-[11px] font-bold text-[var(--accent-text)]"
-                >
-                  <LogIn className="h-3 w-3" />
-                  <span>Sign In</span>
-                </a>
-              )}
+              {isSignedOutPublic && <SignedOutSignIn compact />}
               <button
                 type="button"
                 onClick={toggleAiAdvisor}
@@ -1495,7 +1489,7 @@ export function MarketTerminal() {
                   type="button"
                   onClick={() => setCmdOpen(true)}
                   title="Open Command Palette (Ctrl+K / ⌘K or /)"
-                  className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1.5 font-mono text-[11px] font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]"
+                  className={BTN_QUIET}
                 >
                   <span>⌘K</span>
                 </button>
@@ -1580,15 +1574,7 @@ export function MarketTerminal() {
                   <span>Clean</span>
                 </button>
 
-                {isSignedOutPublic && (
-                  <a
-                    href="/login?next=/"
-                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] transition hover:opacity-90"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span>Sign In</span>
-                  </a>
-                )}
+                {isSignedOutPublic && <SignedOutSignIn />}
               </div>
             </>
           ) : activeTab === 'intel' ? (
@@ -1597,15 +1583,7 @@ export function MarketTerminal() {
                 Flipbot Intel — Plan, Triage &amp; Advisor
               </div>
               <div className="flex items-center gap-2">
-                {isSignedOutPublic && (
-                  <a
-                    href="/login?next=/"
-                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span>Sign In</span>
-                  </a>
-                )}
+                {isSignedOutPublic && <SignedOutSignIn />}
               </div>
             </div>
           ) : activeTab === 'settings' ? (
@@ -1614,19 +1592,11 @@ export function MarketTerminal() {
                 Settings - Theme, Bridge, Sync &amp; Gem Persona
               </div>
               <div className="flex items-center gap-2">
-                {isSignedOutPublic && (
-                  <a
-                    href="/login?next=/"
-                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span>Sign In</span>
-                  </a>
-                )}
+                {isSignedOutPublic && <SignedOutSignIn />}
                 <button
                   type="button"
                   onClick={() => setActiveTab('market')}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
+                  className={BTN_SECONDARY}
                 >
                   <span>Back to Desk</span>
                 </button>
@@ -1638,20 +1608,12 @@ export function MarketTerminal() {
                 Arbitrage - Sets, Decanting &amp; Recipes
               </div>
               <div className="flex items-center gap-2">
-                {isSignedOutPublic && (
-                  <a
-                    href="/login?next=/"
-                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span>Sign In</span>
-                  </a>
-                )}
+                {isSignedOutPublic && <SignedOutSignIn />}
                 <button
                   type="button"
                   onClick={() => loadSnapshot(true)}
                   disabled={refreshing}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
+                  className={BTN_SECONDARY}
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                   <span>Refresh Market</span>
@@ -1664,20 +1626,12 @@ export function MarketTerminal() {
                 Alerts - Price Triggers, Discord Webhook &amp; Ignored Gear
               </div>
               <div className="flex items-center gap-2">
-                {isSignedOutPublic && (
-                  <a
-                    href="/login?next=/"
-                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span>Sign In</span>
-                  </a>
-                )}
+                {isSignedOutPublic && <SignedOutSignIn />}
                 <button
                   type="button"
                   onClick={() => loadSnapshot(true)}
                   disabled={refreshing}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
+                  className={BTN_SECONDARY}
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                   <span>Refresh Market</span>
@@ -1690,20 +1644,12 @@ export function MarketTerminal() {
                 Portfolio &amp; Ledger
               </div>
               <div className="flex items-center gap-2">
-                {isSignedOutPublic && (
-                  <a
-                    href="/login?next=/"
-                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1.5 font-bold text-[var(--accent-text)] hover:opacity-90"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span>Sign In</span>
-                  </a>
-                )}
+                {isSignedOutPublic && <SignedOutSignIn />}
                 <button
                   type="button"
                   onClick={() => loadSnapshot(true)}
                   disabled={refreshing}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
+                  className={BTN_SECONDARY}
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                   <span>Refresh</span>

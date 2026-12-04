@@ -79,7 +79,6 @@ export interface CapitalTierInfo {
 
 export const MICRO_TIER_MAX_GP = 25_000_000;
 export const MID_TIER_MAX_GP = 250_000_000;
-export const GE_TAX_CAP_UNIT_PRICE_GP = 250_000_000;
 export const STALE_FILL_MULTIPLIER = 1.5;
 export const DEFAULT_MEDIAN_FILL_MINUTES = 60;
 

@@ -98,15 +98,6 @@ export const HORIZON_MINUTES: Record<PlanHorizon, number> = {
   overnight: 720,
 };
 
-export const STRATEGY_TARGET_MINUTES: Record<PlanStrategy, number> = {
-  active: 45,
-  probe: 120,
-  time: 300,
-  patient: 480,
-  balanced: 240,
-  conservative: 540,
-};
-
 /** Multiplier on the horizon to derive the per-side offer age limit. */
 export const STRATEGY_PATIENCE: Record<PlanStrategy, number> = {
   active: 0.35,
@@ -652,11 +643,6 @@ function reversionWarnings(item: MarketItem): string[] {
     warnings.push(`${change.toFixed(0)}% vs 24h avg — sell leg may miss the high`);
   }
   return warnings;
-}
-
-/** Reverses a scored item back into the plan's skipped diagnostic row. */
-export function planSkipReason(scored: ScoredPlanItem): string | null {
-  return scored.suggestable ? null : scored.reason;
 }
 
 function rejected(item: MarketItem, reason: string): ScoredPlanItem {
