@@ -9,6 +9,8 @@ import {
   classifyFlipbotIntent,
   extractMentionedMarketItems,
   getDefaultGeminiModel,
+  parseMarginThreshold,
+  pickMarginThresholdMatches,
   selectReferencedItems,
   type FlipbotChatMessage,
   type FlipbotPersonalSummary,
@@ -322,6 +324,10 @@ export async function POST(req: NextRequest) {
     }
 
     const systemInstruction = buildFlipbotSystemInstruction(syncSettings.flipbotSystemPrompt);
+    const marginThreshold = parseMarginThreshold(latestUserMsg);
+    const thresholdPicks = marginThreshold !== null
+      ? pickMarginThresholdMatches(memberFiltered, marginThreshold, cashStack)
+      : null;
     const promptInput = buildFlipbotChatInput({
       messages,
       snapshot,
@@ -333,6 +339,7 @@ export async function POST(req: NextRequest) {
       personalSummary,
       cashStack,
       members,
+      thresholdPicks,
     });
 
     let reply: string | null = null;

@@ -704,6 +704,9 @@ export function buildFlipbotSystemInstruction(customPersonaPrompt: string): stri
     'Answer the user\'s latest message only. Match length to the question: greetings and simple questions get one or two sentences; no market summary unless asked.',
     'Use only numbers from the LIVE MARKET DATA JSON. Never invent prices, volumes, or ROI for items not present in it.',
     'When recommending a flip, cite live Buy GP, Sell GP, post-tax Net Margin, ROI%, 4h Buy Limit, and 1h/24h volume in one compact line per item, plus one risk note.',
+    'Lead with the answer in the first line. Give at most 3 item picks, one compact line each, then at most one risk sentence.',
+    'Lead with the answer in the first line. Give at most 3 item picks, one compact line each, then at most one risk sentence. No preamble, no summary of the filters you applied.',
+    'A requested profit or margin (e.g. "150k") is a per-unit minimum. The engine pre-ranked the closest options in `requestedMarginMatches`; present them directly. If none reach the threshold, say so in a short clause and show the nearest below. Never lecture about market conditions in place of answering.',
     'Do not repeat the market regime, ledger, or filter rules unless the user asks about them.',
     'Never end a reply mid-sentence. If data is missing, say so in one sentence.',
   ].join(' ');
@@ -721,6 +724,50 @@ export function buildFlipbotSystemInstruction(customPersonaPrompt: string): stri
   ].join('\n');
 }
 
+export function parseMarginThreshold(message: string): number | null {
+  const lower = message.toLowerCase();
+  if (!/\b(margin|profit|make|earn|net)\b/.test(lower)) return null;
+
+  const withUnit = /(\d+(?:[.,]\d+)?)\s*(k|m|million|thousand)\b/.exec(lower);
+  if (withUnit) {
+    const base = Number(withUnit[1].replace(',', '.'));
+    if (!Number.isFinite(base) || base <= 0) return null;
+    const unit = withUnit[2];
+    const mult = unit === 'k' || unit === 'thousand' ? 1_000 : unit === 'm' || unit === 'million' ? 1_000_000 : 0;
+    if (mult === 0) return null;
+    return Math.round(base * mult);
+  }
+
+  const bare = /(\d{4,7})/.exec(lower.replace(/[,_]/g, ''));
+  if (bare) {
+    const value = Number(bare[1]);
+    if (Number.isFinite(value) && value >= 100) return value;
+  }
+  return null;
+}
+
+export function pickMarginThresholdMatches(
+  items: readonly MarketItem[],
+  threshold: number,
+  cashStack: number | null,
+  limit = 6
+): { atOrAbove: MarketItem[]; nearestBelow: MarketItem[] } {
+  const affordable = items.filter(
+    (item) => item.netMargin > 0 && item.volume1h >= 10 && (cashStack === null || item.buyPrice <= cashStack)
+  );
+  const atOrAbove = affordable
+    .filter((item) => item.netMargin >= threshold)
+    .sort((a, b) => b.netMargin - a.netMargin || b.volume1h - a.volume1h)
+    .slice(0, limit);
+  const nearestBelow = atOrAbove.length > 0
+    ? []
+    : affordable
+        .filter((item) => item.netMargin < threshold)
+        .sort((a, b) => b.netMargin - a.netMargin)
+        .slice(0, 3);
+  return { atOrAbove, nearestBelow };
+}
+
 export function buildFlipbotChatInput(params: {
   messages: readonly FlipbotChatMessage[];
   snapshot: MarketSnapshotResponse;
@@ -732,6 +779,10 @@ export function buildFlipbotChatInput(params: {
   personalSummary: FlipbotPersonalSummary | null;
   cashStack: number | null;
   members: MembersFilter;
+  thresholdPicks?: {
+    atOrAbove: readonly MarketItem[];
+    nearestBelow: readonly MarketItem[];
+  } | null;
 }): string {
   const latestUser = params.messages[params.messages.length - 1]?.content ?? '';
   const history = params.messages.slice(-10).map((m) => ({
@@ -759,6 +810,15 @@ export function buildFlipbotChatInput(params: {
       : {}),
     ...(params.mentionedItems.length > 0
       ? { mentionedItemsLive: params.mentionedItems.map(toBriefItem) }
+      : {}),
+    ...(params.thresholdPicks && (params.thresholdPicks.atOrAbove.length > 0 || params.thresholdPicks.nearestBelow.length > 0)
+      ? {
+          requestedMarginMatches: {
+            note: 'Pre-ranked by the deterministic engine against the user\'s requested profit/margin minimum. Present the closest options directly; do not re-rank or lecture.',
+            atOrAboveThreshold: params.thresholdPicks.atOrAbove.map(toBriefItem),
+            nearestBelowThreshold: params.thresholdPicks.nearestBelow.map(toBriefItem),
+          },
+        }
       : {}),
     topMarketPicks: params.topPicks.map(toBriefItem),
     ...(Object.keys(params.screenerExtras).length > 0
