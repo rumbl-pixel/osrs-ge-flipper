@@ -18,6 +18,14 @@ import {
 } from '@/lib/ai-chat';
 import { callKiloStrategist } from '@/lib/ai/kiloRouter';
 import {
+  applyMemoryCommands,
+  buildMemoryPromptBlock,
+  extractMemoryCommands,
+  hasMemoryCommands,
+  loadFlipbotMemory,
+  saveFlipbotMemory,
+} from '@/lib/flipbot-memory';
+import {
   checkApiRateLimit,
   enforceSensitiveRouteAuth,
   getClientIp,
@@ -99,12 +107,25 @@ async function loadScopedPersonalSummary(
       closedAt: r.closed_at ?? '',
     }));
 
+    const worstItems = Object.values(profile.byItemId)
+      .filter((s) => s.totalRealizedProfit < 0)
+      .sort((a, b) => a.totalRealizedProfit - b.totalRealizedProfit)
+      .slice(0, 3)
+      .map((s) => ({
+        itemName: s.itemName,
+        flips: s.flipCount,
+        totalProfit: s.totalRealizedProfit,
+        winRatePct: s.rawWinRatePct,
+      }));
+
     return {
       accountScope: trimmedAccount || 'all',
       totalMatches: profile.totalMatchesAnalyzed,
       uniqueItems: profile.uniqueItemsFlipped,
       globalWinRatePct: profile.globalWinRatePct,
       totalRealizedProfit: profile.totalRealizedProfit,
+      avgRoiPct: profile.avgRoiPct,
+      worstItems,
       topWinners,
       recentFlips,
     };
@@ -266,9 +287,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
-    const [snapshot, syncSettings] = await Promise.all([
+    const [snapshot, syncSettings, storedMemory] = await Promise.all([
       fetchMarketSnapshot(),
       loadFuSyncSettings(supabase),
+      loadFlipbotMemory(supabase),
     ]);
 
     const effectiveAccount =
@@ -276,6 +298,35 @@ export async function POST(req: NextRequest) {
     const personalSummary = await loadScopedPersonalSummary(effectiveAccount);
 
     const latestUserMsg = messages[messages.length - 1].content;
+
+    let activeMemory = storedMemory;
+    let memoryAck: string | null = null;
+    const memoryCommands = extractMemoryCommands(latestUserMsg);
+    if (hasMemoryCommands(memoryCommands)) {
+      const applied = applyMemoryCommands(storedMemory, memoryCommands, new Date().toISOString());
+      activeMemory = applied.memory;
+      if (applied.changed && supabase) {
+        try {
+          await saveFlipbotMemory(supabase, applied.memory);
+        } catch (memErr) {
+          console.warn(
+            'Flipbot memory save failed:',
+            memErr instanceof Error ? memErr.message : 'unknown error'
+          );
+        }
+      }
+      if (memoryCommands.rest.trim().length === 0) {
+        if (applied.cleared) {
+          memoryAck = 'Memory cleared.';
+        } else {
+          const parts: string[] = [];
+          if (applied.added.length > 0) parts.push(`Noted: ${applied.added.join('; ')}.`);
+          if (applied.removed.length > 0) parts.push(`Forgotten: ${applied.removed.join('; ')}.`);
+          memoryAck = parts.length > 0 ? parts.join(' ') : null;
+        }
+      }
+    }
+    const memoryBlock = buildMemoryPromptBlock(activeMemory);
     const marketToday = computeMarketTodayReading(snapshot.items);
 
     const memberFiltered = snapshot.items.filter((item) => {
@@ -323,7 +374,10 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const systemInstruction = buildFlipbotSystemInstruction(syncSettings.flipbotSystemPrompt);
+    const systemInstruction = [buildFlipbotSystemInstruction(syncSettings.flipbotSystemPrompt), memoryBlock]
+      .filter(Boolean)
+      .join('\n\n');
+    const intent = classifyFlipbotIntent(latestUserMsg);
     const marginThreshold = parseMarginThreshold(latestUserMsg);
     const thresholdPicks = marginThreshold !== null
       ? pickMarginThresholdMatches(memberFiltered, marginThreshold, cashStack)
@@ -342,13 +396,12 @@ export async function POST(req: NextRequest) {
       thresholdPicks,
     });
 
-    let reply: string | null = null;
+    let reply: string | null = memoryAck;
     let replyModel = '';
-    const intent = classifyFlipbotIntent(latestUserMsg);
-    const lightSystem = buildFlipbotLightSystemInstruction();
+    const lightSystem = [buildFlipbotLightSystemInstruction(), memoryBlock].filter(Boolean).join('\n\n');
     const lightInput = buildFlipbotLightInput(messages);
 
-    if (kiloKey) {
+    if (reply === null && kiloKey) {
       try {
         const kiloRes = await callKiloStrategist({
           mode: intent === 'light' ? 'flipbot_light' : 'flipbot_chat',

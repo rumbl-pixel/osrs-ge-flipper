@@ -555,7 +555,9 @@ export interface FlipbotPersonalSummary {
   uniqueItems: number;
   globalWinRatePct: number | null;
   totalRealizedProfit: number;
+  avgRoiPct?: number | null;
   topWinners: Array<{ itemName: string; flips: number; totalProfit: number; winRatePct: number }>;
+  worstItems?: Array<{ itemName: string; flips: number; totalProfit: number; winRatePct: number }>;
   recentFlips: Array<{ itemName: string; quantity: number; netProfit: number; closedAt: string }>;
 }
 
@@ -708,6 +710,7 @@ export function buildFlipbotSystemInstruction(customPersonaPrompt: string): stri
     'Lead with the answer in the first line. Give at most 3 item picks, one compact line each, then at most one risk sentence. No preamble, no summary of the filters you applied.',
     'A requested profit or margin (e.g. "150k") is a per-unit minimum. The engine pre-ranked the closest options in `requestedMarginMatches`; present them directly. If none reach the threshold, say so in a short clause and show the nearest below. Never lecture about market conditions in place of answering.',
     'Do not repeat the market regime, ledger, or filter rules unless the user asks about them.',
+    'The personalLedger block is computed by the engine from the user\'s closed trades. When the user asks about their history, preferences, or performance, cite topWinners, worstItems, avgRoiPct, and recentFlips verbatim. Never recompute or invent stats.',
     'Never end a reply mid-sentence. If data is missing, say so in one sentence.',
   ].join(' ');
 
