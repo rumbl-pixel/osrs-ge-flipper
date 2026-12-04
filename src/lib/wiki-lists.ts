@@ -419,19 +419,24 @@ export function calcAlchProfit(
 /**
  * Primary screener predicate. `all` and `watchlist` are handled directly; every
  * other preset defers to the shared {@link matchesFilterSpec} engine.
+ *
+ * Pass `overrideSpec` to evaluate a user-edited layer of the screener's
+ * thresholds instead of the shipped defaults (see screener-overrides.ts).
  */
 export function matchesWikiList(
   item: MarketItem,
   listId: WikiListId,
   watchlistSet: ReadonlySet<number>,
-  natureRunePrice = DEFAULT_NATURE_RUNE_PRICE
+  natureRunePrice = DEFAULT_NATURE_RUNE_PRICE,
+  overrideSpec?: FilterSpec
 ): boolean {
   if (listId === 'all') return true;
   if (listId === 'watchlist') return watchlistSet.has(item.id);
 
   const def = getWikiListDef(listId);
-  if (!def.spec) return true;
-  return matchesFilterSpec(item, def.spec, { watchlist: watchlistSet, natureRunePrice });
+  const spec = overrideSpec ?? def.spec;
+  if (!spec) return true;
+  return matchesFilterSpec(item, spec, { watchlist: watchlistSet, natureRunePrice });
 }
 
 // ---------------------------------------------------------------------------

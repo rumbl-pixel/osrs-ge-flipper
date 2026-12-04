@@ -89,7 +89,7 @@ export function MarketTodayBanner({ items, ignoredIds }: MarketTodayBannerProps)
         aria-expanded={expanded}
         className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition hover:bg-[var(--hover-surface)]"
       >
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
           <span className={`h-2 w-2 shrink-0 rounded-full ${colors.dot}`} />
           <span className="text-[var(--muted)]">Market today:</span>
           <span className={`font-bold ${colors.text}`}>{reading.regime}</span>
@@ -99,7 +99,7 @@ export function MarketTodayBanner({ items, ignoredIds }: MarketTodayBannerProps)
           </span>
         </div>
 
-        <span className="text-[var(--muted)]">
+        <span className="shrink-0 text-[var(--muted)]">
           {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
         </span>
       </button>

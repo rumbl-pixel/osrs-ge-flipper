@@ -77,6 +77,15 @@ import {
   type WikiListId,
 } from '@/lib/wiki-lists';
 import {
+  SCREENER_OVERRIDES_STORAGE_KEY,
+  applySpecOverrides,
+  countOverrides,
+  normalizeOverrideStore,
+  type OverrideStore,
+  type ScreenerOverrides,
+} from '@/lib/screener-overrides';
+import { EditScreenerFilterModal } from './EditScreenerFilterModal';
+import {
   applyUiPreferences,
   DEFAULT_UI_PREFERENCES,
   loadUiPreferences,
@@ -232,6 +241,8 @@ export function MarketTerminal() {
     ...DEFAULT_PINNED_SCREENERS,
   ]);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [screenerOverrides, setScreenerOverrides] = useState<OverrideStore>({});
+  const [editFilterOpen, setEditFilterOpen] = useState(false);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [page, setPage] = useState(1);
 
@@ -325,6 +336,10 @@ export function MarketTerminal() {
           const deduped = Array.from(new Set(valid));
           setPinnedScreeners(['all', ...deduped]);
         }
+      }
+      const savedOverrides = localStorage.getItem(SCREENER_OVERRIDES_STORAGE_KEY);
+      if (savedOverrides) {
+        setScreenerOverrides(normalizeOverrideStore(JSON.parse(savedOverrides)));
       }
     } catch {
       // ignore storage errors
@@ -661,19 +676,53 @@ export function MarketTerminal() {
       const isIgnored = ignoredIdSet.has(item.id);
       for (const def of WIKI_LIST_DEFS) {
         if (isIgnored && def.id !== 'watchlist') continue;
-        if (matchesWikiList(item, def.id, watchlistSet)) {
+        const layer = screenerOverrides[def.id];
+        const effSpec = layer ? applySpecOverrides(def.spec, layer) : undefined;
+        if (matchesWikiList(item, def.id, watchlistSet, undefined, effSpec)) {
           counts[def.id] += 1;
         }
       }
     }
 
     return counts;
-  }, [snapshot, cashStackCap, filters.members, watchlistSet, ignoredIdSet]);
+  }, [snapshot, cashStackCap, filters.members, watchlistSet, ignoredIdSet, screenerOverrides]);
+
+  const activeScreenerDef = useMemo(() => getWikiListDef(preset), [preset]);
+  const activeOverrideCount = countOverrides(preset, screenerOverrides);
+  const persistOverrides = useCallback((next: OverrideStore) => {
+    setScreenerOverrides(next);
+    try {
+      localStorage.setItem(SCREENER_OVERRIDES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore storage errors */
+    }
+  }, []);
+  const saveActiveOverrides = useCallback(
+    (layer: ScreenerOverrides) => {
+      const next: OverrideStore = { ...screenerOverrides };
+      if (Object.keys(layer).length === 0) {
+        delete next[preset];
+      } else {
+        next[preset] = layer;
+      }
+      persistOverrides(next);
+    },
+    [preset, screenerOverrides, persistOverrides]
+  );
+  const resetActiveOverrides = useCallback(() => {
+    const next: OverrideStore = { ...screenerOverrides };
+    delete next[preset];
+    persistOverrides(next);
+  }, [preset, screenerOverrides, persistOverrides]);
 
   const filteredItems = useMemo(() => {
     if (!snapshot) return [];
 
     const query = search.trim().toLowerCase();
+    const presetLayer = screenerOverrides[preset];
+    const activePresetSpec = presetLayer
+      ? applySpecOverrides(getWikiListDef(preset).spec, presetLayer)
+      : undefined;
     const minPrice = parseOptionalNumber(filters.minPrice);
     const maxPrice = parseOptionalNumber(filters.maxPrice);
     const minMargin = parseOptionalNumber(filters.minMargin);
@@ -702,7 +751,7 @@ export function MarketTerminal() {
       if (minRoi !== null && item.roiPct < minRoi) return false;
       if (minVol1h !== null && item.volume1h < minVol1h) return false;
 
-      return matchesWikiList(item, preset, watchlistSet);
+      return matchesWikiList(item, preset, watchlistSet, undefined, activePresetSpec);
     });
 
     const dir = filters.sortDir === 'asc' ? 1 : -1;
@@ -745,7 +794,7 @@ export function MarketTerminal() {
     });
 
     return result;
-  }, [snapshot, search, cashStackCap, activeIndex, preset, filters, watchlistSet, ignoredIdSet]);
+  }, [snapshot, search, cashStackCap, activeIndex, preset, filters, watchlistSet, ignoredIdSet, screenerOverrides]);
 
   const activeDeskItem = useMemo(() => {
     if (!snapshot) return null;
@@ -826,7 +875,10 @@ export function MarketTerminal() {
   const isWatchlistNav = activeTab === 'market' && preset === 'watchlist';
   const isArbitrageNav = activeTab === 'arbitrage';
   const isFlipsNav = activeTab === 'flips';
-  const isIntelNav = activeTab === 'intel';
+  // `chat` and `evidence` are legacy aliases for the merged Intel workspace.
+  const normalizedTab =
+    activeTab === 'chat' || activeTab === 'evidence' ? 'intel' : activeTab;
+  const isIntelNav = normalizedTab === 'intel';
   const isAlertsNav = activeTab === 'alerts';
   const isSettingsNav = activeTab === 'settings';
   const isSignedOutPublic =
@@ -1053,7 +1105,7 @@ export function MarketTerminal() {
               <button
                 type="button"
                 onClick={() => setActiveTab('arbitrage')}
-                title="Unified Arbitrage Engine - Armour Sets (Box/Unpack), Potion Decanting, and Crafting Recipes"
+                title="Conversion Desk - Armour Sets (Box/Unpack), Potion Decanting, and Crafting Recipes"
                 className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
                   isArbitrageNav
                     ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
@@ -1061,7 +1113,7 @@ export function MarketTerminal() {
                 }`}
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
-                <span>Arbitrage</span>
+                <span>Conversion Desk</span>
               </button>
 
               <button
@@ -1386,7 +1438,7 @@ export function MarketTerminal() {
             <button
               type="button"
               onClick={() => setActiveTab('arbitrage')}
-              title="Sets, Decanting & Recipes Arbitrage"
+              title="Conversion Desk - Sets, Decanting & Recipes"
               className={`shrink-0 rounded-[var(--radius-btn)] px-2.5 py-1 font-bold whitespace-nowrap ${
                 isArbitrageNav
                   ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
@@ -1577,7 +1629,7 @@ export function MarketTerminal() {
                 {isSignedOutPublic && <SignedOutSignIn />}
               </div>
             </>
-          ) : activeTab === 'intel' ? (
+          ) : isIntelNav ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
                 Flipbot Intel — Plan, Triage &amp; Advisor
@@ -1605,7 +1657,7 @@ export function MarketTerminal() {
           ) : activeTab === 'arbitrage' ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
-                Arbitrage - Sets, Decanting &amp; Recipes
+                Conversion Desk - Sets, Decanting &amp; Recipes
               </div>
               <div className="flex items-center gap-2">
                 {isSignedOutPublic && <SignedOutSignIn />}
@@ -1673,7 +1725,7 @@ export function MarketTerminal() {
               authenticated={!isSignedOutPublic}
               authRequired={authStatus.authRequired}
             />
-          ) : activeTab === 'intel' ? (
+          ) : isIntelNav ? (
             <IntelWorkspace
               marketItems={snapshot?.items ?? []}
               cashStackCap={cashStackCap}
@@ -1759,7 +1811,7 @@ export function MarketTerminal() {
               {!isSignedOutPublic && (
               <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-1.5 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="font-bold tracking-wider text-[var(--accent)] uppercase">
                       Session &amp; Ledger
                     </span>
@@ -1788,12 +1840,12 @@ export function MarketTerminal() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                     <select
                       value={accountFilter}
                       onChange={(e) => setAccountFilter(e.target.value)}
                       aria-label="Filter ledger by account"
-                      className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-[11px] font-bold text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                      className="max-w-full min-w-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-[11px] font-bold text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
                     >
                       <option value="all">All Accounts (Total)</option>
                       {accountSummaries.map((acc) => (
@@ -2195,6 +2247,27 @@ export function MarketTerminal() {
                   <SlidersHorizontal className="h-3.5 w-3.5" />
                   <span>Customize</span>
                 </button>
+
+                {preset !== 'all' && preset !== 'watchlist' && activeScreenerDef?.spec && (
+                  <button
+                    type="button"
+                    onClick={() => setEditFilterOpen(true)}
+                    title={`Edit the ${activeScreenerDef.label} screener thresholds`}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 py-1 text-[11px] font-bold transition ${
+                      activeOverrideCount > 0
+                        ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]'
+                        : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Edit filter</span>
+                    {activeOverrideCount > 0 && (
+                      <span className="rounded bg-[var(--accent)] px-1 font-mono text-[9px] text-[var(--accent-text)]">
+                        {activeOverrideCount}
+                      </span>
+                    )}
+                  </button>
+                )}
               </section>
 
               {/* Market Today Regime Banner */}
@@ -2203,7 +2276,7 @@ export function MarketTerminal() {
               {/* Clean Mode Inline Controls Bar */}
               {isCleanMode && (
                 <section className="flex flex-wrap items-center justify-between gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     {/* Segmented Flips | Watchlist */}
                     <div
                       role="tablist"
@@ -2290,7 +2363,7 @@ export function MarketTerminal() {
                     </select>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
                     <button
                       type="button"
                       onClick={() => setShowFilters((v) => !v)}
@@ -2451,7 +2524,7 @@ export function MarketTerminal() {
                 <>
                   {/* Desktop Table */}
                   {isCleanMode && cleanTableCompact ? (
-                    <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] lg:block">
+                    <div className="hidden overflow-x-auto rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] lg:block">
                       <table className="w-full border-collapse text-left text-sm">
                         <thead className="border-b border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--muted)]">
                           <tr>
@@ -3094,6 +3167,18 @@ export function MarketTerminal() {
         pinnedIds={pinnedScreeners}
         onClose={() => setCustomizeOpen(false)}
         onSave={handleSavePinnedScreeners}
+      />
+
+      <EditScreenerFilterModal
+        open={editFilterOpen}
+        def={activeScreenerDef ?? null}
+        overrides={screenerOverrides[preset] ?? {}}
+        onClose={() => setEditFilterOpen(false)}
+        onSave={(layer) => {
+          saveActiveOverrides(layer);
+          setEditFilterOpen(false);
+        }}
+        onReset={() => resetActiveOverrides()}
       />
     </div>
   );

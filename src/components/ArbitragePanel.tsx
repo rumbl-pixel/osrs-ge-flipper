@@ -61,7 +61,7 @@ function CategoryBadge({ category }: { category: ArbitrageCategory }) {
 }
 
 function LegIcon({ icon, name }: { icon: string; name: string }) {
-  return <OsrsItemIcon icon={icon} name={name} size={16} framed />;
+  return <OsrsItemIcon icon={icon} name={name} size={24} framed />;
 }
 
 export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitragePanelProps) {
@@ -211,7 +211,7 @@ export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitrageP
             <Sparkles className="h-4 w-4 text-[var(--gold)]" />
             <div>
               <h2 className="text-sm font-bold tracking-wide text-[var(--accent)] uppercase">
-                Unified Arbitrage Engine
+                Conversion Desk
               </h2>
               <p className="text-[11px] text-[var(--muted)]">
                 Armour sets (box/unpack), potion decanting, and crafting conversions after 2% GE tax.
@@ -288,7 +288,7 @@ export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitrageP
           <div className="py-10 text-center text-xs text-[var(--muted)]">
             {evaluated.length === 0
               ? 'Waiting for live market snapshot...'
-              : 'No arbitrage conversions match the current filters.'}
+              : 'No conversions match the current filters.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -323,8 +323,9 @@ export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitrageP
                             <OsrsItemIcon
                               icon={opp.outputs[0]?.icon ?? opp.inputs[0]?.icon}
                               name={opp.outputs[0]?.name ?? opp.recipe.name}
-                              size={18}
+                              size={isOpen ? 30 : 18}
                               framed
+                              className="transition-all duration-200"
                             />
                             <CategoryBadge category={opp.recipe.category} />
                             <span className="font-semibold text-[var(--accent)]">

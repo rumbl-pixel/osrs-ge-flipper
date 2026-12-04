@@ -17,7 +17,7 @@ export const runtime = 'nodejs';
 export const metadata: Metadata = {
   title: 'GE Terminal — Live OSRS Market Brief (Bot / Gemini Gem Feed)',
   description:
-    'Zero-JS live Old School RuneScape Grand Exchange post-tax flip brief, screeners, Market Today regime, and arbitrage for Gemini Gems and LLMs.',
+    'Zero-JS live Old School RuneScape Grand Exchange post-tax flip brief, screeners, Market Today regime, and item conversions for Gemini Gems and LLMs.',
 };
 
 const BOT_PAGE_SCREENERS: readonly WikiListId[] = [
@@ -228,11 +228,11 @@ export default async function BotMarketBriefPage() {
 
           <section className="space-y-2">
             <h2 className="font-mono text-sm font-bold uppercase tracking-wider text-[var(--text)]">
-              Top Post-Tax Arbitrage &amp; Conversions ({brief.topArbitrage.length})
+              Top Post-Tax Conversions ({brief.topArbitrage.length})
             </h2>
             {brief.topArbitrage.length === 0 ? (
               <p className="text-xs text-[var(--muted)]">
-                No positive-profit arbitrage recipes right now.
+                No positive-profit conversion recipes right now.
               </p>
             ) : (
               <div className="overflow-x-auto rounded-xl border border-[var(--border)]">

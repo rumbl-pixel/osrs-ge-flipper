@@ -153,7 +153,7 @@ const ARMOUR_SETS: readonly ArmourSetSpec[] = [
   {
     key: 'virtus',
     name: 'Virtus armour set',
-    setId: 28338,
+    setId: 31148,
     pieces: [
       { itemId: 26241, label: 'Virtus mask' },
       { itemId: 26243, label: 'Virtus robe top' },
@@ -162,12 +162,12 @@ const ARMOUR_SETS: readonly ArmourSetSpec[] = [
   },
   {
     key: 'masori',
-    name: 'Masori armour set',
+    name: 'Masori armour set (f)',
     setId: 27355,
     pieces: [
-      { itemId: 27226, label: 'Masori mask' },
-      { itemId: 27229, label: 'Masori body' },
-      { itemId: 27232, label: 'Masori chaps' },
+      { itemId: 27235, label: 'Masori mask (f)' },
+      { itemId: 27238, label: 'Masori body (f)' },
+      { itemId: 27241, label: 'Masori chaps (f)' },
     ],
   },
 ];
@@ -263,7 +263,7 @@ const CRAFT_RECIPES: readonly ConversionRecipe[] = [
     name: 'Smelt Cannonballs (1 bar -> 4)',
     direction: 'craft',
     inputs: [{ itemId: 2353, qty: 1, label: 'Steel bar' }],
-    outputs: [{ itemId: 2, qty: 4, label: 'Cannonball' }],
+    outputs: [{ itemId: 2, qty: 4, label: 'Steel cannonball' }],
     note: 'Requires Dwarf Cannon quest & ammo mould (double mould doubles speed).',
   },
   // Battlestaves

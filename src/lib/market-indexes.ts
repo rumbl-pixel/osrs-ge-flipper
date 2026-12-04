@@ -35,21 +35,106 @@ export interface MarketIndexSummary {
 export const MARKET_INDEX_DEFINITIONS: readonly MarketIndexDefinition[] = [
   {
     id: 'mega_rares',
-    name: 'Mega-Rares',
-    description: 'Endgame raid weapons & BiS armour sets',
+    name: 'End Game',
+    description: 'Raids & Nex endgame uniques, BiS weapons & armor',
     itemIds: [
-      20997, // Twisted bow
-      27277, // Tumeken's shadow (uncharged)
-      22486, // Scythe of vitur (uncharged)
+      // --- Megarare weapons ---
+      20997, // Twisted bow (CoX)
+      27277, // Tumeken's shadow (uncharged) (ToA)
+      22486, // Scythe of vitur (uncharged) (ToB)
+      34717, // Obligator (uncharged) (Fractured Archive)
+
+      // --- Raids 4: The Fractured Archive uniques ---
+      34679, // Horn of Bran (unlocks Zeal prayer)
+      34727, // Zorya's tome (uncharged)
+      34719, // Rondache
+      34681, // Ascension crossbows
+
+      // --- Other BiS raid/endgame weapons ---
+      26374, // Zaryte crossbow
+      26219, // Osmumten's fang (ToA)
+      22324, // Ghrazi rapier (ToB)
+      22481, // Sanguinesti staff (uncharged) (ToB)
+      24422, // Nightmare staff
+      21006, // Kodai wand (CoX)
+      11791, // Staff of the Dead
+      21003, // Elder maul (CoX)
+      13652, // Dragon claws
+      13576, // Dragon warhammer
+      22978, // Dragon hunter lance
+      21012, // Dragon hunter crossbow
+      30070, // Dragon hunter wand
+      12924, // Toxic blowpipe (empty)
+      25862, // Bow of Faerdhinen (inactive)
+      23997, // Blade of Saeldor (inactive)
+      24417, // Inquisitor's mace
+      21015, // Dinh's bulwark
+      33041, // Thunder khopesh
+
+      // --- Melee armor: Torva (Nex) ---
       26382, // Torva full helm
       26384, // Torva platebody
       26386, // Torva platelegs
+      // --- Justiciar (ToB) ---
+      22326, // Justiciar faceguard
+      22327, // Justiciar chestguard
+      22328, // Justiciar legguards
+      // --- Inquisitor's (Nightmare) ---
+      24419, // Inquisitor's great helm
+      24420, // Inquisitor's hauberk
+      24421, // Inquisitor's plateskirt
+
+      // --- Magic armor: Ancestral (CoX) ---
       21018, // Ancestral hat
       21021, // Ancestral robe top
       21024, // Ancestral robe bottom
+      // --- Virtus (Nex) ---
+      26241, // Virtus mask
+      26243, // Virtus robe top
+      26245, // Virtus robe bottom
+      // --- Nightmare staff orbs ---
+      24511, // Harmonised orb
+      24514, // Volatile orb
+      24517, // Eldritch orb
+
+      // --- Ranged armor: Masori (ToA) ---
       27226, // Masori mask
       27229, // Masori body
       27232, // Masori chaps
+      // --- Crystal (Gauntlet) ---
+      23956, // Crystal armour seed
+
+      // --- Spirit shields (Corporeal Beast) ---
+      12817, // Elysian spirit shield
+      12819, // Elysian sigil
+      12821, // Spectral spirit shield
+      12825, // Arcane spirit shield
+      25985, // Elidinis' ward
+
+      // --- BiS boots & gloves ---
+      13239, // Primordial boots
+      13237, // Pegasian boots
+      13235, // Eternal boots
+      21733, // Guardian boots
+      31088, // Avernic treads (Fractured Archive)
+      31106, // Confliction gauntlets
+      22477, // Avernic defender hilt
+
+      // --- Zenyte jewelry ---
+      19541, // Zenyte amulet
+      19532, // Zenyte bracelet
+      19535, // Zenyte necklace
+      19538, // Zenyte ring
+
+      // --- Endgame rings ---
+      28307, // Ultor ring
+      28310, // Venator ring
+      28313, // Magus ring
+      28316, // Bellator ring
+
+      // --- Venator ---
+      27612, // Venator bow (uncharged)
+      31115, // Eye of Ayak (uncharged)
     ],
   },
   {

@@ -215,7 +215,7 @@ export function LiveDeskPanel({
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 text-[10px]">
             <span
               className={`rounded-[var(--radius-btn)] border px-1.5 py-0.5 font-bold ${verdictChip.cls}`}
               title={

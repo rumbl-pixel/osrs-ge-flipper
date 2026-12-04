@@ -39,7 +39,7 @@ export interface CleanTopNavProps {
 
 const PRIMARY_LINKS: ReadonlyArray<{ id: WorkspaceTab; label: string }> = [
   { id: 'market', label: 'Market' },
-  { id: 'arbitrage', label: 'Arbitrage' },
+  { id: 'arbitrage', label: 'Conversion Desk' },
   { id: 'flips', label: 'Portfolio' },
   { id: 'chat', label: 'Flipbot' },
 ];
@@ -85,7 +85,7 @@ export function CleanTopNav({
     <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)] pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-3 px-4 sm:gap-4 sm:px-8">
         {/* Left: Brand + Primary Nav */}
-        <div className="flex min-w-0 items-center gap-4 xl:gap-6">
+        <div className="flex min-w-0 items-center gap-3 xl:gap-6">
           <button
             type="button"
             onClick={() => onSelectTab('market')}
@@ -232,13 +232,13 @@ export function CleanTopNav({
             onClick={onOpenSearch}
             title="Search items & screeners (Press / or Ctrl+K)"
             aria-label="Search items and screeners"
-            className="inline-flex h-9 items-center justify-center gap-3 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] px-0 text-sm text-[var(--muted)] transition hover:border-[var(--accent-fg)] hover:text-[var(--text)] lg:w-52 lg:justify-between lg:px-3"
+            className="inline-flex h-9 w-9 items-center justify-center gap-3 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] px-0 text-sm text-[var(--muted)] transition hover:border-[var(--accent-fg)] hover:text-[var(--text)] xl:w-52 xl:justify-between xl:px-3"
           >
             <span className="inline-flex items-center gap-2">
               <Search className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Search...</span>
+              <span className="hidden xl:inline">Search...</span>
             </span>
-            <kbd className="hidden h-5 min-w-5 items-center justify-center rounded-[4px] border border-[var(--border)] bg-[var(--subtle)] px-1 font-mono text-[11px] font-medium text-[var(--muted)] lg:inline-flex">
+            <kbd className="hidden h-5 min-w-5 items-center justify-center rounded-[4px] border border-[var(--border)] bg-[var(--subtle)] px-1 font-mono text-[11px] font-medium text-[var(--muted)] xl:inline-flex">
               /
             </kbd>
           </button>
@@ -313,7 +313,7 @@ export function CleanTopNav({
         {(
           [
             { id: 'market', label: 'Market' },
-            { id: 'arbitrage', label: 'Arbitrage' },
+            { id: 'arbitrage', label: 'Conversion Desk' },
             { id: 'flips', label: 'Portfolio' },
             { id: 'chat', label: 'Flipbot' },
             { id: 'evidence', label: 'Evidence' },

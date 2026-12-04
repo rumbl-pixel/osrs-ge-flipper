@@ -39,34 +39,34 @@ export function MarketIndexesStrip({
 
   return (
     <section className="glass-card overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)]">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-1.5">
         <button
           type="button"
           onClick={() => setCollapsed((prev) => !prev)}
-          className="flex items-center gap-1.5 text-left transition hover:opacity-80"
+          className="flex min-w-0 items-center gap-1.5 text-left transition hover:opacity-80"
           aria-expanded={!collapsed}
         >
-          <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
+          <Layers className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
           <h2 className="text-[11px] font-bold tracking-wider text-[var(--accent)] uppercase">
             MARKET INDEXES
           </h2>
-          <span className="text-[10px] text-[var(--muted)]">24H BASKETS</span>
+          <span className="hidden text-[10px] text-[var(--muted)] sm:inline">24H BASKETS</span>
           {collapsed ? (
-            <ChevronDown className="h-3.5 w-3.5 text-[var(--muted)]" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
           ) : (
-            <ChevronUp className="h-3.5 w-3.5 text-[var(--muted)]" />
+            <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
           )}
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           {activeIndex && (
             <button
               type="button"
               onClick={() => onSelectIndex(null)}
-              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] transition hover:bg-[var(--subtle)]"
+              className="inline-flex min-w-0 items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] transition hover:bg-[var(--subtle)]"
             >
-              <span>Filter: {activeIndex.name}</span>
-              <X className="h-3 w-3" />
+              <span className="truncate">Filter: {activeIndex.name}</span>
+              <X className="h-3 w-3 shrink-0" />
             </button>
           )}
         </div>

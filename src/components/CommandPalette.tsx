@@ -55,9 +55,9 @@ const NAV_ACTIONS: NavAction[] = [
   },
   {
     id: 'arbitrage',
-    label: 'Arbitrage',
+    label: 'Conversion Desk',
     subtitle: 'Item sets, decanting & spread plays',
-    keywords: ['arbitrage', 'sets', 'alchemy', 'spreads'],
+    keywords: ['conversion', 'desk', 'arbitrage', 'sets', 'alchemy', 'spreads'],
     icon: ArrowLeftRight,
   },
   {

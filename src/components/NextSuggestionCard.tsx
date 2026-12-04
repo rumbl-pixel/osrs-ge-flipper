@@ -514,7 +514,7 @@ export function NextSuggestionCard({
             <button
               type="button"
               onClick={() => onSelectItem(current.item)}
-              className="flex min-w-0 items-center gap-3 text-left transition hover:opacity-90"
+              className="flex min-w-0 items-center gap-3 text-left transition hover:opacity-90 xl:flex-1"
             >
               <OsrsItemIcon
                 icon={current.item.icon}

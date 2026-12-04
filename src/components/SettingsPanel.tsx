@@ -1151,7 +1151,7 @@ export function SettingsPanel({
           </div>
           <p className="text-[11px] text-[var(--muted)]">
             Give either URL to your trained Gemini GUI Gem so it reads live post-tax OSRS Wiki
-            prices, screeners, and arbitrage opportunities directly.
+            prices, screeners, and conversion opportunities directly.
           </p>
 
           <div className="space-y-2 pt-1">

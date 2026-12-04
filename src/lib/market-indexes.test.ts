@@ -60,9 +60,10 @@ test('computeMarketIndexes calculates averages, volume, and top mover by absolut
 
   const megaRares = byId.get('mega_rares');
   assert.ok(megaRares);
-  assert.equal(megaRares.matchedCount, 3);
-  assert.equal(megaRares.totalVolume24h, 250);
-  assert.equal(megaRares.avgChange24hPct, -1.0); // (2.5 + -4.5) / 2, null ignored
+  // Fixture End Game matches: Twisted bow, Tumeken's shadow, Scythe of vitur, Osmumten's fang.
+  assert.equal(megaRares.matchedCount, 4);
+  assert.equal(megaRares.totalVolume24h, 6_250); // 120 + 80 + 50 + 6000
+  assert.equal(megaRares.avgChange24hPct, (2.5 - 4.5 + 1.8) / 3); // null ignored
   assert.deepEqual(megaRares.topMover, {
     id: 27277,
     name: "Tumeken's shadow (uncharged)",
@@ -94,4 +95,32 @@ test('computeMarketIndexes calculates averages, volume, and top mover by absolut
   assert.equal(bonds.matchedCount, 1);
   assert.equal(bonds.avgChange24hPct, 5.0);
   assert.equal(bonds.totalVolume24h, 25_000);
+});
+
+test('End Game index is labelled End Game and spans comprehensive endgame gear', () => {
+  const endGame = MARKET_INDEX_DEFINITIONS.find((d) => d.id === 'mega_rares');
+  assert.ok(endGame);
+  assert.equal(endGame.name, 'End Game');
+  // Raids 4 (Fractured Archive) uniques: Obligator, Horn of Bran, Zorya's tome, Rondache, Ascension crossbows.
+  for (const id of [34717, 34679, 34727, 34719, 34681]) {
+    assert.ok(endGame.itemIds.includes(id), `End Game index missing Fractured Archive item ${id}`);
+  }
+  // Comprehensive coverage: megarares, ToB/ToA/Nex sets, BiS boots, rings, spirit shields.
+  for (const id of [
+    20997, 27277, 22486, // megarares
+    26382, 26384, 26386, // Torva
+    21018, 21021, 21024, // Ancestral
+    27226, 27229, 27232, // Masori
+    22326, 22327, 22328, // Justiciar
+    26241, 26243, 26245, // Virtus
+    13239, 13237, 13235, // BiS boots
+    28307, 28310, 28313, 28316, // endgame rings
+    12817, 12821, 12825, // spirit shields
+  ]) {
+    assert.ok(endGame.itemIds.includes(id), `End Game index missing endgame item ${id}`);
+  }
+  // Comprehensive: comfortably larger than a hand-picked handful.
+  assert.ok(endGame.itemIds.length >= 60, `expected comprehensive list, got ${endGame.itemIds.length}`);
+  // No duplicate ids.
+  assert.equal(new Set(endGame.itemIds).size, endGame.itemIds.length);
 });
