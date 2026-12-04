@@ -5,8 +5,110 @@
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Default: Cyberpunk + Soft Glass Depth + 32px Icons */
+/* Default: Gielinor Gains-First Clean Dark + Pure OLED Black + Tabular Numerals */
 :root,
+[data-theme="clean-dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --bg-glow: none;
+  --canvas: #000000;
+  --surface: #0f1113;
+  --surface-glass: #0f1113;
+  --subtle: rgba(255, 255, 255, 0.065);
+  --hover-row: rgba(255, 255, 255, 0.095);
+  --hover-surface: rgba(255, 255, 255, 0.095);
+  --border: rgba(255, 255, 255, 0.122);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+
+  --text: #f0f2f4;
+  --muted: #a1a5aa;
+  --dim: #75787b;
+
+  --accent: #2563eb;
+  --accent-bg: rgba(37, 99, 235, 0.16);
+  --accent-fg: #60a5fa;
+  --accent-text: #ffffff;
+  --gold: #f5b75b;
+  --gold-bg: rgba(245, 183, 91, 0.16);
+
+  /* Clean 95% monochrome budget: Buy/Sell stay neutral ink so #7af69a Profit pops */
+  --buy: #f0f2f4;
+  --buy-bg: rgba(122, 246, 154, 0.12);
+  --buy-border: rgba(122, 246, 154, 0.35);
+  --buy-fg: #7af69a;
+
+  --sell: #a1a5aa;
+  --sell-bg: rgba(255, 255, 255, 0.065);
+  --sell-border: rgba(255, 255, 255, 0.16);
+  --sell-fg: #f0f2f4;
+
+  --green: #7af69a;
+  --green-bg: rgba(122, 246, 154, 0.14);
+  --green-border: rgba(122, 246, 154, 0.36);
+
+  --red: #ef6661;
+  --red-bg: rgba(239, 102, 97, 0.14);
+  --red-border: rgba(239, 102, 97, 0.36);
+
+  --buy-line: #60a5fa;
+  --sell-line: #7af69a;
+  --band-fill: rgba(96, 165, 250, 0.12);
+
+  --icon-frame-bg: #141414;
+  --icon-frame-border: rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="clean-light"] {
+  color-scheme: light;
+  --bg: #f8fafc;
+  --bg-glow: none;
+  --canvas: #f8fafc;
+  --surface: #ffffff;
+  --surface-glass: #ffffff;
+  --subtle: rgba(21, 25, 29, 0.05);
+  --hover-row: rgba(21, 25, 29, 0.06);
+  --hover-surface: rgba(21, 25, 29, 0.07);
+  --border: rgba(21, 25, 29, 0.14);
+  --border-subtle: rgba(21, 25, 29, 0.08);
+
+  --text: #15191d;
+  --muted: #5b6168;
+  --dim: #7c838b;
+
+  --accent: #1d4ed8;
+  --accent-bg: rgba(29, 78, 216, 0.10);
+  --accent-fg: #1d4ed8;
+  --accent-text: #ffffff;
+  --gold: #915700;
+  --gold-bg: rgba(145, 87, 0, 0.12);
+
+  --buy: #15191d;
+  --buy-bg: rgba(21, 122, 58, 0.10);
+  --buy-border: rgba(21, 122, 58, 0.30);
+  --buy-fg: #157a3a;
+
+  --sell: #5b6168;
+  --sell-bg: rgba(21, 25, 29, 0.05);
+  --sell-border: rgba(21, 25, 29, 0.14);
+  --sell-fg: #15191d;
+
+  --green: #157a3a;
+  --green-bg: rgba(21, 122, 58, 0.10);
+  --green-border: rgba(21, 122, 58, 0.30);
+
+  --red: #b91c1c;
+  --red-bg: rgba(185, 28, 28, 0.10);
+  --red-border: rgba(185, 28, 28, 0.30);
+
+  --buy-line: #1d4ed8;
+  --sell-line: #157a3a;
+  --band-fill: rgba(29, 78, 216, 0.10);
+
+  --icon-frame-bg: #141414;
+  --icon-frame-border: rgba(21, 25, 29, 0.14);
+}
+
+/* Bloomberg / Cyberpunk Theme Presets */
 [data-theme="cyberpunk"] {
   color-scheme: dark;
   --bg: #080a12;
@@ -362,6 +464,11 @@
 
 /* Layout Feel Tokens */
 :root,
+[data-feel="clean"] {
+  --radius-card: 12px;
+  --radius-btn: 8px;
+}
+
 [data-feel="glass"] {
   --radius-card: 14px;
   --radius-btn: 8px;
@@ -375,6 +482,16 @@
 [data-feel="crisp"] {
   --radius-card: 2px;
   --radius-btn: 2px;
+}
+
+[data-feel="clean"] .glass-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+[data-theme="clean-light"][data-feel="clean"] .glass-card {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 [data-feel="glass"] .glass-card {
@@ -392,6 +509,11 @@
 [data-feel="crisp"] .glass-card {
   backdrop-filter: none;
   box-shadow: none;
+}
+
+/* Clean Mode Typography Override */
+[data-mode="clean"] {
+  --font-sans: var(--font-atkinson), var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
 /* Item Icon Size Tokens */
@@ -417,7 +539,8 @@
 }
 
 [data-theme="parchment"] .osrs-item-icon,
-[data-theme="nordic"] .osrs-item-icon {
+[data-theme="nordic"] .osrs-item-icon,
+[data-theme="clean-light"] .osrs-item-icon {
   filter: brightness(1.06) contrast(1.1) saturate(1.16)
     drop-shadow(0 1px 2px rgba(0, 0, 0, 0.24));
 }
@@ -436,7 +559,9 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-.tabular-nums {
+.tabular-nums,
+td,
+th {
   font-variant-numeric: tabular-nums;
 }
 

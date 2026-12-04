@@ -11,6 +11,7 @@ import {
   Layers,
   Lock,
   Maximize2,
+  Monitor,
   Palette,
   Plug,
   RefreshCw,
@@ -29,10 +30,15 @@ import {
 } from '@/lib/runelite-bridge';
 import {
   applyUiPreferences,
+  BLOOMBERG_THEMES,
+  CLEAN_THEMES,
   DEFAULT_UI_PREFERENCES,
   loadUiPreferences,
   saveUiPreferences,
+  THEME_CHANGE_EVENT,
   THEMES,
+  toggleAestheticMode,
+  type AestheticMode,
   type IconSize,
   type LayoutFeel,
   type ThemeId,
@@ -40,6 +46,11 @@ import {
 } from '@/lib/theme-config';
 
 const FEEL_OPTIONS: ReadonlyArray<{ id: LayoutFeel; label: string; desc: string }> = [
+  {
+    id: 'clean',
+    label: 'Clean Hairline',
+    desc: 'Pure OLED/slate contrast, crisp 12px cards, and subtle elevation with zero blur',
+  },
   {
     id: 'glass',
     label: 'Soft Glass Depth',
@@ -108,12 +119,17 @@ export function SettingsPanel({
     const loaded = loadUiPreferences();
     setPrefs(loaded);
     applyUiPreferences(loaded);
+    const onThemeChange = () => {
+      setPrefs(loadUiPreferences());
+    };
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
     setBridgePortInput(String(getSavedBridgePort()));
     setBridgeToken(loadBridgeToken());
     if (typeof window !== 'undefined' && window.location?.origin) {
       setCurrentOrigin(window.location.origin);
     }
     return () => {
+      window.removeEventListener(THEME_CHANGE_EVENT, onThemeChange);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       if (fuStatusTimerRef.current) clearTimeout(fuStatusTimerRef.current);
       if (gemStatusTimerRef.current) clearTimeout(gemStatusTimerRef.current);
@@ -271,6 +287,28 @@ export function SettingsPanel({
   const updatePrefs = (patch: Partial<UiPreferences>) => {
     setPrefs((prev) => {
       const next: UiPreferences = { ...prev, ...patch };
+      if (patch.theme === 'clean-dark' || patch.theme === 'clean-light') {
+        next.mode = 'clean';
+        next.lastCleanTheme = patch.theme;
+      } else if (patch.theme) {
+        next.mode = 'bloomberg';
+        next.lastBloombergTheme = patch.theme;
+        if (!patch.feel && prev.feel === 'clean') {
+          next.feel = prev.lastBloombergFeel ?? 'crisp';
+        }
+      }
+      if (patch.feel && patch.feel !== 'clean') {
+        next.lastBloombergFeel = patch.feel;
+      }
+      saveUiPreferences(next);
+      applyUiPreferences(next);
+      return next;
+    });
+  };
+
+  const handleSelectMode = (targetMode: AestheticMode) => {
+    setPrefs((prev) => {
+      const next = toggleAestheticMode(prev, targetMode);
       saveUiPreferences(next);
       applyUiPreferences(next);
       return next;
@@ -304,12 +342,87 @@ export function SettingsPanel({
         <button
           type="button"
           onClick={handleReset}
-          title="Restore default Cyberpunk + Soft Glass Depth + 32px icons"
+          title="Restore default Clean Dark + 32px icons"
           className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-1.5 text-xs font-medium text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           <span>Reset Defaults</span>
         </button>
+      </section>
+
+      {/* Aesthetic Mode Selector (Clean Default vs Bloomberg Terminal) */}
+      <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text)]">Aesthetic Mode</h2>
+            <p className="text-xs text-[var(--muted)]">
+              Switch between the Gielinor Gains-inspired Modern Clean layout (default) and the classic Bloomberg Terminal desk.
+            </p>
+          </div>
+          <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-fg)]">
+            {prefs.mode === 'clean' ? 'Modern Clean' : 'Bloomberg Terminal'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => handleSelectMode('clean')}
+            className={`flex items-start justify-between gap-3 rounded-[var(--radius-card)] border p-4 text-left transition ${
+              prefs.mode === 'clean'
+                ? 'border-[var(--accent)] bg-[var(--accent-bg)]'
+                : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] text-[var(--accent-fg)]">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="text-xs font-semibold text-[var(--text)]">
+                  Modern Clean (Default)
+                </div>
+                <div className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
+                  Top sticky navigation, pure OLED black or crisp light canvas, Atkinson Hyperlegible type, and spacious 5-column scannable flip rows.
+                </div>
+              </div>
+            </div>
+            {prefs.mode === 'clean' && (
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)]">
+                <Check className="h-3 w-3" />
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectMode('bloomberg')}
+            className={`flex items-start justify-between gap-3 rounded-[var(--radius-card)] border p-4 text-left transition ${
+              prefs.mode === 'bloomberg'
+                ? 'border-[var(--accent)] bg-[var(--accent-bg)]'
+                : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] text-[var(--accent)]">
+                <Monitor className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="text-xs font-semibold text-[var(--text)]">
+                  Bloomberg Terminal
+                </div>
+                <div className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
+                  Persistent resizable left sidebar with all 23 Wiki Lists, dense 8-column trading grid, signal badges, and all 7 terminal palettes.
+                </div>
+              </div>
+            </div>
+            {prefs.mode === 'bloomberg' && (
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)]">
+                <Check className="h-3 w-3" />
+              </span>
+            )}
+          </button>
+        </div>
       </section>
 
       {/* Theme Picker */}
@@ -318,16 +431,65 @@ export function SettingsPanel({
           <div>
             <h2 className="text-sm font-semibold text-[var(--text)]">Color Theme</h2>
             <p className="text-xs text-[var(--muted)]">
-              Pick from 7 curated light &amp; dark palettes tuned for GE flipping telemetry.
+              Clean Dark &amp; Light themes pair with Modern Clean; 7 terminal palettes pair with Bloomberg Terminal.
             </p>
           </div>
-          <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent)]">
+          <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-fg)]">
             {THEMES.find((t) => t.id === prefs.theme)?.name}
           </span>
         </div>
 
+        <div className="mb-2 text-[11px] font-semibold tracking-wider text-[var(--muted)] uppercase">
+          Modern Clean Palettes
+        </div>
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {CLEAN_THEMES.map((theme) => {
+            const active = prefs.theme === theme.id;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                onClick={() => updatePrefs({ theme: theme.id as ThemeId, feel: 'clean' })}
+                title={`Switch to ${theme.name} theme`}
+                className={`group flex flex-col justify-between rounded-[var(--radius-card)] border p-3.5 text-left transition ${
+                  active
+                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] shadow-sm'
+                    : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-[var(--text)]">{theme.name}</div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">
+                      {theme.tagline}
+                    </div>
+                  </div>
+                  {active && (
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-text)]">
+                      <Check className="h-3 w-3" />
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-3 flex items-center gap-1.5">
+                  {theme.swatches.map((hex, i) => (
+                    <span
+                      key={`${theme.id}-${i}`}
+                      className="h-5 flex-1 rounded-[6px] border border-black/15"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mb-2 text-[11px] font-semibold tracking-wider text-[var(--muted)] uppercase">
+          Bloomberg Terminal Palettes
+        </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {THEMES.map((theme) => {
+          {BLOOMBERG_THEMES.map((theme) => {
             const active = prefs.theme === theme.id;
             return (
               <button

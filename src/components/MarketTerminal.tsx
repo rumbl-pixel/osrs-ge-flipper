@@ -75,9 +75,20 @@ import {
   matchesWikiList,
   type WikiListId,
 } from '@/lib/wiki-lists';
-import { applyUiPreferences, loadUiPreferences } from '@/lib/theme-config';
+import {
+  applyUiPreferences,
+  DEFAULT_UI_PREFERENCES,
+  loadUiPreferences,
+  saveUiPreferences,
+  THEME_CHANGE_EVENT,
+  toggleAestheticMode,
+  toggleCleanPolarity,
+  type AestheticMode,
+  type UiPreferences,
+} from '@/lib/theme-config';
 import { AiAdvisorPanel } from './AiAdvisorPanel';
 import { ArbitragePanel } from './ArbitragePanel';
+import { CleanTopNav } from './CleanTopNav';
 import { CommandPalette } from './CommandPalette';
 import { CustomizeScreenersModal } from './CustomizeScreenersModal';
 import { EvidencePlannerPanel } from './EvidencePlannerPanel';
@@ -239,9 +250,37 @@ export function MarketTerminal() {
   const [ignoredIds, setIgnoredIds] = useState<number[]>([]);
   const [alertsHydrated, setAlertsHydrated] = useState<boolean>(false);
   const [enrichedTelemetry, setEnrichedTelemetry] = useState<LearningTelemetry | null>(null);
+  const [uiPrefs, setUiPrefs] = useState<UiPreferences>(DEFAULT_UI_PREFERENCES);
+  const [cleanTableCompact, setCleanTableCompact] = useState<boolean>(true);
+
+  const handleToggleMode = useCallback((target?: AestheticMode) => {
+    setUiPrefs((prev) => {
+      const next = toggleAestheticMode(prev, target);
+      saveUiPreferences(next);
+      applyUiPreferences(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleCleanPolarity = useCallback(() => {
+    setUiPrefs((prev) => {
+      const next = toggleCleanPolarity(prev);
+      saveUiPreferences(next);
+      applyUiPreferences(next);
+      return next;
+    });
+  }, []);
+
+  const isCleanMode = uiPrefs.mode === 'clean';
 
   useEffect(() => {
-    applyUiPreferences(loadUiPreferences());
+    const initialPrefs = loadUiPreferences();
+    setUiPrefs(initialPrefs);
+    applyUiPreferences(initialPrefs);
+    const onThemeChange = () => {
+      setUiPrefs(loadUiPreferences());
+    };
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
     // Capture deep-link ?item=<id> on initial load
     try {
       const params = new URLSearchParams(window.location.search);
@@ -338,6 +377,7 @@ export function MarketTerminal() {
       });
 
     return () => {
+      window.removeEventListener(THEME_CHANGE_EVENT, onThemeChange);
       authController.abort();
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -851,10 +891,30 @@ export function MarketTerminal() {
   const scopedNeedsReviewCount = activeSummary?.needsReviewCount ?? 0;
 
   return (
-    <div className={`min-h-screen bg-[var(--bg)] text-[var(--text)] md:flex ${resizingSidebar ? 'select-none' : ''}`}>
-      {/* Desktop Sidebar (visible at md+ so split-screen users always see it) */}
-      {sidebarCollapsed ? (
-        <div className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-12 md:shrink-0 md:flex-col md:items-center md:border-r md:border-[var(--border)] md:bg-[var(--surface)] md:py-3">
+    <div
+      className={`min-h-screen bg-[var(--bg)] text-[var(--text)] ${
+        isCleanMode ? 'flex flex-col' : 'md:flex'
+      } ${resizingSidebar ? 'select-none' : ''}`}
+    >
+      {isCleanMode && (
+        <CleanTopNav
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          onOpenSearch={() => setCmdOpen(true)}
+          mode={uiPrefs.mode}
+          theme={uiPrefs.theme}
+          onToggleMode={handleToggleMode}
+          onTogglePolarity={handleToggleCleanPolarity}
+          isSignedOutPublic={isSignedOutPublic}
+          needsReviewCount={scopedNeedsReviewCount}
+          alertsActiveCount={activeAlertsCount}
+        />
+      )}
+
+      {/* Desktop Sidebar (visible in Bloomberg Terminal mode at md+) */}
+      {!isCleanMode &&
+        (sidebarCollapsed ? (
+        <div className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-12 md:shrink-0 md:flex-col md:items-center md:gap-2 md:border-r md:border-[var(--border)] md:bg-[var(--surface)] md:py-3">
           <button
             type="button"
             onClick={() => {
@@ -867,6 +927,14 @@ export function MarketTerminal() {
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)] transition hover:opacity-90"
           >
             <PanelLeftOpen className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleMode('clean')}
+            title="Switch to Modern Clean View"
+            className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] text-[var(--accent)] transition hover:border-[var(--accent)]"
+          >
+            <Sparkles className="h-4 w-4" />
           </button>
         </div>
       ) : (
@@ -896,19 +964,30 @@ export function MarketTerminal() {
               </div>
               <div className="text-xs font-bold tracking-wider text-[var(--text)]">GE TERMINAL</div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setSidebarCollapsed(true);
-                try {
-                  localStorage.setItem('osrs_ge_sidebar_collapsed_v1', '1');
-                } catch {}
-              }}
-              title="Collapse sidebar for full-width view"
-              className="rounded-[var(--radius-btn)] p-1 text-[var(--muted)] transition hover:bg-[var(--canvas)] hover:text-[var(--text)]"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => handleToggleMode('clean')}
+                title="Switch to Modern Clean View"
+                className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>Clean</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarCollapsed(true);
+                  try {
+                    localStorage.setItem('osrs_ge_sidebar_collapsed_v1', '1');
+                  } catch {}
+                }}
+                title="Collapse sidebar for full-width view"
+                className="rounded-[var(--radius-btn)] p-1 text-[var(--muted)] transition hover:bg-[var(--canvas)] hover:text-[var(--text)]"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
         {/* Navigation + Cash Stack + Wiki Lists */}
@@ -1226,11 +1305,12 @@ export function MarketTerminal() {
           )}
         </div>
       </aside>
-      )}
+      ))}
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
-        {/* Mobile Header */}
+        {/* Mobile Header (Bloomberg mode only; Clean mode uses CleanTopNav) */}
+        {!isCleanMode && (
         <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] md:hidden">
           <div className="flex items-center justify-between gap-2 px-3 py-2">
             <div className="flex min-w-0 items-center gap-2">
@@ -1243,6 +1323,14 @@ export function MarketTerminal() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => handleToggleMode('clean')}
+                title="Switch to Modern Clean View"
+                className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-[10px] font-bold text-[var(--accent)]"
+              >
+                Clean
+              </button>
               {isSignedOutPublic && (
                 <a
                   href="/login?next=/"
@@ -1396,8 +1484,10 @@ export function MarketTerminal() {
             </div>
           )}
         </header>
+        )}
 
-        {/* Desktop Command Bar */}
+        {/* Desktop Command Bar (Bloomberg mode only) */}
+        {!isCleanMode && (
         <header className="sticky top-0 z-20 hidden items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-5 py-2.5 lg:flex">
           {activeTab === 'market' ? (
             <>
@@ -1491,6 +1581,16 @@ export function MarketTerminal() {
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                   <span>Sync</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleMode('clean')}
+                  title="Switch to Modern Clean aesthetic"
+                  className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Clean</span>
                 </button>
 
                 {isSignedOutPublic && (
@@ -1658,9 +1758,16 @@ export function MarketTerminal() {
             </div>
           )}
         </header>
+        )}
 
         {/* Main Workspace Body */}
-        <main className="w-full min-w-0 flex-1 space-y-3 overflow-x-hidden px-3.5 py-3.5 sm:px-5">
+        <main
+          className={
+            isCleanMode
+              ? 'mx-auto w-full max-w-[1280px] min-w-0 flex-1 space-y-5 overflow-x-hidden px-4 py-6 sm:px-8'
+              : 'w-full min-w-0 flex-1 space-y-3 overflow-x-hidden px-3.5 py-3.5 sm:px-5'
+          }
+        >
           {activeTab === 'settings' ? (
             <SettingsPanel
               authenticated={!isSignedOutPublic}
@@ -2244,6 +2351,175 @@ export function MarketTerminal() {
               {/* Market Today Regime Banner */}
               <MarketTodayBanner items={snapshot?.items ?? []} ignoredIds={ignoredIdSet} />
 
+              {/* Clean Mode Inline Controls Bar */}
+              {isCleanMode && (
+                <section className="flex flex-wrap items-center justify-between gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Segmented Flips | Watchlist */}
+                    <div
+                      role="tablist"
+                      aria-label="Market view"
+                      className="inline-flex items-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] p-0.5 text-xs font-medium"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={preset !== 'watchlist'}
+                        onClick={() => {
+                          if (preset === 'watchlist') handlePresetChange('all');
+                        }}
+                        className={`rounded-[6px] px-3 py-1.5 transition ${
+                          preset !== 'watchlist'
+                            ? 'bg-[var(--subtle)] font-semibold text-[var(--text)]'
+                            : 'text-[var(--muted)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        Flips
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={preset === 'watchlist'}
+                        onClick={() => handlePresetChange('watchlist')}
+                        className={`inline-flex items-center gap-1.5 rounded-[6px] px-3 py-1.5 transition ${
+                          preset === 'watchlist'
+                            ? 'bg-[var(--subtle)] font-semibold text-[var(--text)]'
+                            : 'text-[var(--muted)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        <span>Watchlist</span>
+                        <span className="rounded bg-[var(--subtle)] px-1.5 py-0.5 text-[11px] tabular-nums text-[var(--muted)]">
+                          {watchlist.length}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Search filter */}
+                    <div className="relative w-44 sm:w-56">
+                      <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+                      <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Filter items..."
+                        className="h-8 w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] pr-2.5 pl-8 text-xs text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent-fg)] focus:outline-none"
+                      />
+                    </div>
+
+                    {/* All 24 Screeners Select */}
+                    <select
+                      value={preset}
+                      onChange={(e) => handlePresetChange(e.target.value as ScannerPreset)}
+                      aria-label="Select screener list"
+                      className="h-8 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--text)] focus:border-[var(--accent-fg)] focus:outline-none"
+                    >
+                      {WIKI_LIST_DEFS.map((def) => {
+                        const count = snapshot ? wikiListCounts[def.id] : null;
+                        return (
+                          <option key={def.id} value={def.id}>
+                            {def.label}
+                            {count !== null ? ` (${count.toLocaleString('en-US')})` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+
+                    {/* Budget Preset Select */}
+                    <select
+                      value={cashStackCap === null ? '' : String(cashStackCap)}
+                      onChange={(e) =>
+                        setCashStackCap(e.target.value ? Number(e.target.value) : null)
+                      }
+                      aria-label="Budget cap"
+                      className="h-8 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--text)] focus:border-[var(--accent-fg)] focus:outline-none"
+                    >
+                      {CASH_STACK_OPTIONS.map((opt) => (
+                        <option key={opt.label} value={opt.value === null ? '' : String(opt.value)}>
+                          Budget: {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setShowFilters((v) => !v)}
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 font-medium transition ${
+                        showFilters || activeFilterCount > 0
+                          ? 'border-[var(--accent-fg)] bg-[var(--accent-bg)] text-[var(--text)]'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent-fg)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+                    </button>
+
+                    <select
+                      value={filters.sortBy}
+                      onChange={(e) =>
+                        setFilters((prev) => ({ ...prev, sortBy: e.target.value as SortField }))
+                      }
+                      aria-label="Sort items by"
+                      className="h-8 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--text)] focus:border-[var(--accent-fg)] focus:outline-none"
+                    >
+                      <option value="score">Sort: Score</option>
+                      <option value="netMargin">Sort: Margin</option>
+                      <option value="roiPct">Sort: ROI %</option>
+                      <option value="potential4hProfit">Sort: 4h Max</option>
+                      <option value="volume1h">Sort: 1h Vol</option>
+                      <option value="change24hPct">Sort: 24h %</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => setCleanTableCompact((v) => !v)}
+                      title="Toggle between clean 5-column and full 8-column table"
+                      className="hidden h-8 items-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] px-2.5 font-medium text-[var(--muted)] transition hover:border-[var(--accent-fg)] hover:text-[var(--text)] md:inline-flex"
+                    >
+                      {cleanTableCompact ? '5-Col' : '8-Col'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowDesk((v) => !v)}
+                      className={`inline-flex h-8 items-center gap-1 rounded-[var(--radius-btn)] border px-2.5 font-medium transition ${
+                        showDesk
+                          ? 'border-[var(--green-border)] bg-[var(--green-bg)] text-[var(--green)]'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <Monitor className="h-3.5 w-3.5" />
+                      <span>Desk</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowPulse((v) => !v)}
+                      className={`inline-flex h-8 items-center gap-1 rounded-[var(--radius-btn)] border px-2.5 font-medium transition ${
+                        showPulse
+                          ? 'border-[var(--accent-fg)] bg-[var(--accent-bg)] text-[var(--text)]'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      <span>Pulse</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => loadSnapshot(true)}
+                      disabled={refreshing}
+                      title="Refresh live OSRS Wiki market prices"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] px-2.5 font-medium text-[var(--text)] transition hover:border-[var(--accent-fg)] disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+                </section>
+              )}
+
               {/* Results Bar & Pagination */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
                 <div className="flex flex-wrap items-center gap-2 tabular-nums">
@@ -2322,6 +2598,213 @@ export function MarketTerminal() {
               ) : (
                 <>
                   {/* Desktop Table */}
+                  {isCleanMode && cleanTableCompact ? (
+                    <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] md:block">
+                      <table className="w-full border-collapse text-left text-sm">
+                        <thead className="border-b border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--muted)]">
+                          <tr>
+                            <th className="px-4 py-3">Item</th>
+                            <th className="px-4 py-3 text-right">Offers</th>
+                            <th className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleSortColumn('netMargin')}
+                                className={sortHeaderClass('netMargin')}
+                              >
+                                Expected profit{sortArrow('netMargin')}
+                              </button>
+                            </th>
+                            <th className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleSortColumn('volume1h')}
+                                className={sortHeaderClass('volume1h')}
+                              >
+                                1h vol &amp; 4h cap{sortArrow('volume1h')}
+                              </button>
+                            </th>
+                            <th className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleSortColumn('score')}
+                                className={sortHeaderClass('score')}
+                              >
+                                Score{sortArrow('score')}
+                              </button>
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-subtle)]">
+                          {pageItems.map((item) => {
+                            const starred = watchlistSet.has(item.id);
+                            const isSelected = activeDeskItem?.id === item.id;
+                            const isExpanded = showDesk && isSelected;
+                            const signals = computeItemSignals(item);
+                            return (
+                              <Fragment key={item.id}>
+                                <tr
+                                  onClick={() => {
+                                    if (isExpanded) {
+                                      setShowDesk(false);
+                                    } else {
+                                      selectDeskItem(item.id, true);
+                                    }
+                                  }}
+                                  className={`cursor-pointer transition ${
+                                    isExpanded
+                                      ? 'bg-[var(--subtle)] shadow-[inset_3px_0_0_var(--accent-fg)]'
+                                      : isSelected
+                                        ? 'bg-[var(--subtle)] hover:bg-[var(--hover-row)]'
+                                        : 'hover:bg-[var(--hover-row)]'
+                                  }`}
+                                >
+                                  <td className="px-4 py-3">
+                                    <div className="flex items-center gap-3">
+                                      <span className="osrs-item-icon-frame flex shrink-0 items-center justify-center rounded-[var(--radius-btn)] border p-1.5">
+                                        <img
+                                          src={getWikiIconUrl(item.icon)}
+                                          alt={item.name}
+                                          loading="lazy"
+                                          style={{
+                                            width: 'var(--item-icon-size)',
+                                            height: 'var(--item-icon-size)',
+                                          }}
+                                          className="osrs-item-icon object-contain"
+                                          onError={(e) => {
+                                            (e.currentTarget as HTMLImageElement).style.display =
+                                              'none';
+                                          }}
+                                        />
+                                      </span>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="truncate font-semibold text-[var(--text)]">
+                                            {item.name}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={(e) => copyItemName(e, item)}
+                                            className="rounded-[4px] p-0.5 text-[var(--dim)] hover:text-[var(--text)]"
+                                            title="Copy item name"
+                                          >
+                                            {copiedId === item.id ? (
+                                              <Check className="h-3.5 w-3.5 text-[var(--green)]" />
+                                            ) : (
+                                              <Copy className="h-3.5 w-3.5" />
+                                            )}
+                                          </button>
+                                        </div>
+                                        <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted)]">
+                                          <span>
+                                            Lim {item.buyLimit ? formatCompactNumber(item.buyLimit) : '—'} ·{' '}
+                                            {item.members ? 'P2P' : 'F2P'}
+                                          </span>
+                                          {signals.badges.slice(0, 1).map((badge) => (
+                                            <span
+                                              key={badge.id}
+                                              title={badge.reason}
+                                              className="text-[11px] font-medium text-[var(--dim)]"
+                                            >
+                                              · {badge.label}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums">
+                                    <div className="font-medium text-[var(--text)]">
+                                      Buy {formatGp(item.buyPrice)}
+                                    </div>
+                                    <div className="mt-0.5 text-xs text-[var(--muted)]">
+                                      Sell {formatGp(item.sellPrice)}
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums">
+                                    <div
+                                      className={`font-semibold ${
+                                        item.netMargin > 0
+                                          ? 'text-[var(--green)]'
+                                          : item.netMargin < 0
+                                            ? 'text-[var(--red)]'
+                                            : 'text-[var(--dim)]'
+                                      }`}
+                                    >
+                                      {formatSignedGp(item.netMargin)}
+                                    </div>
+                                    <div className="mt-0.5 text-xs text-[var(--muted)]">
+                                      ROI {formatPercent(item.roiPct)}
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums">
+                                    <div className="font-medium text-[var(--text)]">
+                                      {formatCompactNumber(item.volume1h)} / hr
+                                    </div>
+                                    <div className="mt-0.5 text-xs text-[var(--muted)]">
+                                      4h cap {formatGp(item.potential4hProfit)}
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3 text-right">
+                                    <div className="inline-flex items-center justify-end gap-2">
+                                      <span
+                                        title={signals.breakdown.factors
+                                          .map((f) => `${f.label}: ${f.score}/${f.max} (${f.detail})`)
+                                          .join(' • ')}
+                                        className={`inline-block cursor-help rounded-[var(--radius-btn)] border px-2 py-0.5 text-xs font-semibold tabular-nums ${TIER_STYLES[signals.breakdown.tier]}`}
+                                      >
+                                        {signals.breakdown.total}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          toggleWatchlist(item.id);
+                                        }}
+                                        aria-label={starred ? 'Remove from watchlist' : 'Star item'}
+                                        className="rounded-[4px] p-1 text-[var(--dim)] transition hover:text-[var(--text)]"
+                                      >
+                                        <Star
+                                          className={`h-4 w-4 ${
+                                            starred
+                                              ? 'fill-[var(--accent-fg)] text-[var(--accent-fg)]'
+                                              : ''
+                                          }`}
+                                        />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setDrawerItemId(item.id);
+                                        }}
+                                        title="Open full chart"
+                                        className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] p-1.5 text-[var(--muted)] transition hover:border-[var(--accent-fg)] hover:text-[var(--text)]"
+                                      >
+                                        <Maximize2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                                {isExpanded && (
+                                  <tr className="bg-[var(--bg)]">
+                                    <td colSpan={5} className="p-3">
+                                      <LiveDeskPanel
+                                        item={item}
+                                        isWatchlisted={starred}
+                                        cashStackCap={cashStackCap}
+                                        onToggleWatchlist={toggleWatchlist}
+                                        onOpenFullDrawer={() => setDrawerItemId(item.id)}
+                                      />
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
                   <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] md:block">
                     <div className="overflow-x-auto">
                       <table className="w-full border-collapse text-left text-xs">
@@ -2576,6 +3059,7 @@ export function MarketTerminal() {
                       </table>
                     </div>
                   </div>
+                  )}
 
                   {/* Mobile Cards */}
                   <div className="space-y-2 md:hidden">
