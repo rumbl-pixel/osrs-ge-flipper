@@ -12,6 +12,8 @@ import type {
 const WIKI_API_BASE = 'https://prices.runescape.wiki/api/v1/osrs';
 const WIKI_USER_AGENT = 'osrs-ge-flipper-personal/0.1 (personal flipping tracker)';
 const WIKI_FETCH_TIMEOUT_MS = 15_000;
+/** Default Nature rune price used for High Alchemy profitability screens. */
+const NATURE_RUNE_PRICE = 100;
 
 export interface WikiMappingEntry {
   id: number;
@@ -154,20 +156,33 @@ export function buildMarketSnapshot(params: {
       buyPrice,
     });
 
+    const highAlch =
+      typeof entry.highalch === 'number' && Number.isFinite(entry.highalch) && entry.highalch > 0
+        ? Math.floor(entry.highalch)
+        : null;
+    const lowAlch = highAlch !== null ? Math.floor(highAlch / 2) : null;
+    // Net high-alch profit per cast after the buy price and Nature rune (~100 GP).
+    const alchProfit = highAlch !== null ? highAlch - buyPrice - NATURE_RUNE_PRICE : null;
+    const alchProfitPerLimit =
+      alchProfit !== null && buyLimit !== null ? alchProfit * buyLimit : null;
+    const alchRoiPct =
+      alchProfit !== null && buyPrice + NATURE_RUNE_PRICE > 0
+        ? (alchProfit / (buyPrice + NATURE_RUNE_PRICE)) * 100
+        : null;
+
     items.push({
       id: entry.id,
       name: entry.name.trim(),
       icon: typeof entry.icon === 'string' ? entry.icon : '',
       members: Boolean(entry.members),
       buyLimit,
-      highAlch:
-        typeof entry.highalch === 'number' && Number.isFinite(entry.highalch)
-          ? entry.highalch
-          : null,
+      highAlch,
+      lowAlch,
       buyPrice,
       sellPrice,
       highTime: latest.highTime ?? null,
       lowTime: latest.lowTime ?? null,
+      sellTime: typeof latest.lowTime === 'number' ? latest.lowTime : null,
       tax,
       netMargin,
       roiPct,
@@ -180,6 +195,9 @@ export function buildMarketSnapshot(params: {
       potential4hProfit,
       score,
       tier,
+      alchProfit,
+      alchProfitPerLimit,
+      alchRoiPct,
     });
   }
 

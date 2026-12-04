@@ -32,6 +32,10 @@ export type SortField =
   | 'roiPct'
   | 'potential4hProfit'
   | 'volume1h'
+  | 'volume24h'
+  | 'marginTimesVolume'
+  | 'buyPrice'
+  | 'alchProfit'
   | 'change24hPct';
 
 export type MembersFilter = 'all' | 'members' | 'f2p';
@@ -45,6 +49,8 @@ export interface MarketItem {
   members: boolean;
   buyLimit: number | null;
   highAlch: number | null;
+  /** Low Alchemy value (50% of the item's shop value); null when unknown. */
+  lowAlch?: number | null;
   /** Target buy offer price (OSRS Wiki latest `low` = insta-sell price). */
   buyPrice: number;
   /** Target sell offer price (OSRS Wiki latest `high` = insta-buy price). */
@@ -68,6 +74,18 @@ export interface MarketItem {
   /** Flip quality score from 0 to 100. */
   score: number;
   tier: FlipTier;
+  /**
+   * Optional screener-only metadata. Always optional so callers (AI advisor,
+   * ledger summaries, tests) can construct lightweight MarketItem objects.
+   */
+  /** Unix seconds of the most recent insta-sell (`low`) trade quote. */
+  sellTime?: number | null;
+  /** Net High Alchemy profit per cast: highAlch - buyPrice - nature rune. */
+  alchProfit?: number | null;
+  /** Net High Alchemy profit per 4h buy limit: alchProfit * buyLimit. */
+  alchProfitPerLimit?: number | null;
+  /** High Alchemy ROI%: alchProfit / (buyPrice + nature rune) * 100. */
+  alchRoiPct?: number | null;
 }
 
 export interface MarketSnapshotResponse {

@@ -1,5 +1,13 @@
-import { calculateGeTax } from '../config/ge-tax-rules.ts';
-import type { MarketItem, MembersFilter, SortField } from './types.ts';
+import type { MembersFilter, SortField } from './types.ts';
+import {
+  DEFAULT_NATURE_RUNE_PRICE,
+  isTaxExempt,
+  matchesFilterSpec,
+  resolveAlchProfit,
+  type FilterSpec,
+  type ScreenerFamilyId,
+} from './filter-engine.ts';
+import type { MarketItem } from './types.ts';
 
 export type WikiListId =
   | 'all'
@@ -34,8 +42,29 @@ export interface WikiListDef {
   defaultSortBy: SortField;
   defaultSortDir: 'desc' | 'asc';
   locked?: boolean;
+  /** Screener family used to group the list in toolbars and pickers. */
+  family: ScreenerFamilyId;
+  /**
+   * Declarative predicate. All presets except `all`/`watchlist` are expressed
+   * as a `FilterSpec`, evaluated by the shared filter engine. `all` and
+   * `watchlist` are handled directly (universe / starred set).
+   */
+  spec?: FilterSpec;
 }
 
+/**
+ * Preset definitions. Every threshold below is a deliberate calibration against
+ * live competitor capture (flipping.gg, FlipSmart, FlipHub, Gielinor Gains),
+ * normalised to this terminal's post-tax math (2% / 5M cap / 50 GP exempt).
+ *
+ * - Starter: mirrors Gielinor Gains `isStarterValue` (profit, ROI, capital, fill).
+ * - Profit: mirrors FlipSmart Potential Profit (`margin × min(limit, volume)`)
+ *   and FlipHub `High Margin` (ROI ≥ 3% AND margin×limit ≥ 250K).
+ * - Momentum: mirrors FlipHub `crashing/spiking` and Gielinor Gains Rebound
+ *   (10–20% drop) windows.
+ * - Liquidity: mirrors FlipSmart `High Volume` (1,000,000+/day) and 10-min
+ *   freshness gates.
+ */
 export const WIKI_LIST_DEFS: readonly WikiListDef[] = [
   {
     id: 'all',
@@ -44,69 +73,132 @@ export const WIKI_LIST_DEFS: readonly WikiListDef[] = [
     defaultSortBy: 'score',
     defaultSortDir: 'desc',
     locked: true,
+    family: 'all',
   },
   {
     id: 'starter_flips',
     label: 'Starter Flips',
-    description: '50k–500k items, 2–8% ROI, high daily volume',
+    description:
+      'Low-capital, high-fill flips: ≥1% ROI, ≥25K 4h profit, ≤5M to buy, active 24h flow, fills within ~4h',
     defaultSortBy: 'score',
     defaultSortDir: 'desc',
+    family: 'starter',
+    // Gielinor Gains isStarterValue: profit ≥ 25k, capital ≤ 5M, roi ≥ 1%,
+    // dailyVolume ≥ 200, fills ≤ 4h. Capital cap applied by the budget tier.
+    spec: {
+      minNetMargin: 1,
+      minRoiPct: 1,
+      maxBuyPrice: 5_000_000,
+      minVolume24h: 200,
+      minVolume1h: 10,
+      minPotential4hProfit: 25_000,
+    },
   },
   {
     id: 'high_margin',
     label: 'High Margin',
-    description: 'Risky, high-profit flips',
+    description: 'Risky, high-profit flips — ≥50K net per unit on genuinely tradeable items',
     defaultSortBy: 'netMargin',
     defaultSortDir: 'desc',
+    family: 'profit',
+    spec: {
+      minNetMargin: 50_000,
+      minVolume24h: 20,
+    },
   },
   {
     id: 'price_dip',
     label: 'Price Dip',
-    description: 'Items trading below their 24h average',
+    description: 'Items trading ≥2% below their 24h average mid',
     defaultSortBy: 'change24hPct',
     defaultSortDir: 'asc',
+    family: 'momentum',
+    spec: {
+      minNetMargin: 1,
+      minVolume24h: 100,
+      maxBuyVsAvgMid24h: 0.98,
+    },
   },
   {
     id: 'dumps_24h',
     label: 'Dumps',
-    description: 'Experimental bot dump detection',
+    description: 'Sharp 24h sell-offs worth catching (≥1K GP, ≥50 daily trades)',
     defaultSortBy: 'change24hPct',
     defaultSortDir: 'asc',
+    family: 'momentum',
+    spec: {
+      maxChange24hPct: -3,
+      minVolume24h: 50,
+      minBuyPrice: 1000,
+    },
   },
   {
     id: 'bulk_margin',
     label: 'Bulk Margin',
-    description: 'High-volume items traded constantly — best after-tax margin × buy limit',
+    description: 'High-volume commodities: best post-tax margin × 4h buy limit',
     defaultSortBy: 'potential4hProfit',
     defaultSortDir: 'desc',
+    family: 'profit',
+    spec: {
+      minNetMargin: 1,
+      minVolume1h: 500,
+      minBuyLimit: 500,
+      minPotential4hProfit: 50_000,
+    },
   },
   {
     id: 'high_volume',
     label: 'High Volume',
-    description: 'Safe, high-traffic items',
+    description: 'Safe, high-traffic items (≥1,000 units/1h) that fill fast',
     defaultSortBy: 'volume1h',
     defaultSortDir: 'desc',
+    family: 'liquidity',
+    spec: {
+      minNetMargin: 1,
+      minVolume1h: 1000,
+    },
   },
   {
     id: 'at_24h_lows',
     label: 'ATL / Lows',
-    description: 'Items near their lowest recent price floor',
+    description: 'Buy price ≥1.5% below the 24h average low — near the floor',
     defaultSortBy: 'change24hPct',
     defaultSortDir: 'asc',
+    family: 'momentum',
+    spec: {
+      minNetMargin: 1,
+      minVolume24h: 500,
+      maxBuyVsAvgLow24h: 0.985,
+    },
   },
   {
     id: 'spikes',
     label: 'Spikes',
-    description: 'Items that have risen 5%+ in 24h',
+    description: 'Items that have risen 5%+ in 24h on real volume',
     defaultSortBy: 'change24hPct',
     defaultSortDir: 'desc',
+    family: 'momentum',
+    spec: {
+      minChange24hPct: 5,
+      minVolume24h: 50,
+      minBuyPrice: 500,
+    },
   },
   {
     id: 'stable_flips',
     label: 'Stable Flips',
-    description: 'Stable price, good volume — safe margins',
+    description: 'Tight ±2.5% price band, steady flow, 0.5–6% ROI — safe margins',
     defaultSortBy: 'score',
     defaultSortDir: 'desc',
+    family: 'stability',
+    spec: {
+      minNetMargin: 1,
+      minVolume1h: 50,
+      minVolume24h: 1000,
+      maxAbsChange24hPct: 2.5,
+      minRoiPct: 0.5,
+      maxRoiPct: 6,
+    },
   },
   {
     id: 'f2p',
@@ -114,20 +206,38 @@ export const WIKI_LIST_DEFS: readonly WikiListDef[] = [
     description: 'Free-to-play items only',
     defaultSortBy: 'score',
     defaultSortDir: 'desc',
+    family: 'liquidity',
+    spec: {
+      members: 'f2p',
+      minNetMargin: 1,
+      minVolume24h: 100,
+    },
   },
   {
     id: 'volume_spike',
     label: 'Volume Spike',
-    description: 'Sudden activity surge — 2× expected hourly volume',
+    description: '1h volume surging ≥2× the 24h hourly pace',
     defaultSortBy: 'volume1h',
     defaultSortDir: 'desc',
+    family: 'momentum',
+    spec: {
+      minNetMargin: 1,
+      minVolume1h: 50,
+      minVolumeRatio: 2,
+    },
   },
   {
     id: 'oversold_dip',
     label: 'Oversold Dip',
-    description: 'Down 5%+ vs 24h and trading below average low',
+    description: 'Down 5%+ vs 24h and trading ≥3% under the average low',
     defaultSortBy: 'change24hPct',
     defaultSortDir: 'asc',
+    family: 'momentum',
+    spec: {
+      minVolume24h: 100,
+      maxChange24hPct: -5,
+      maxBuyVsAvgLow24h: 0.97,
+    },
   },
   {
     id: 'momentum_recovery',
@@ -135,34 +245,68 @@ export const WIKI_LIST_DEFS: readonly WikiListDef[] = [
     description: 'Was dipped, now bouncing — dip with recent recovery',
     defaultSortBy: 'roiPct',
     defaultSortDir: 'desc',
+    family: 'momentum',
+    spec: {
+      minNetMargin: 1,
+      minVolume1h: 20,
+      maxChange24hPct: -2,
+      minSellVsAvgHigh24h: 1.01,
+    },
   },
   {
     id: 'low_volatility',
     label: 'Low Volatility',
-    description: 'High confidence, stable price — predictable margins',
+    description: 'High-confidence, tight ±1.5% band, proven score — predictable margins',
     defaultSortBy: 'score',
     defaultSortDir: 'desc',
+    family: 'stability',
+    spec: {
+      minNetMargin: 1,
+      minScore: 60,
+      minVolume24h: 2000,
+      maxAbsChange24hPct: 1.5,
+      maxSpreadPct: 5,
+    },
   },
   {
     id: 'volatile',
     label: 'Volatile',
-    description: 'Supply squeezes in progress — thin items moving sharply',
+    description: 'Thin items moving sharply — supply squeezes in progress',
     defaultSortBy: 'roiPct',
     defaultSortDir: 'desc',
+    family: 'stability',
+    spec: {
+      minNetMargin: 1,
+      minVolume24h: 20,
+      maxVolume24h: 50_000,
+      minChange24hPct: 6,
+    },
   },
   {
     id: 'top_picks',
     label: 'Top Picks',
-    description: 'Highest-scoring liquid flips balanced for margin, ROI, and 4h profit',
+    description: 'Highest-scoring liquid flips balanced for margin, ROI and 4h profit',
     defaultSortBy: 'score',
     defaultSortDir: 'desc',
+    family: 'starter',
+    spec: {
+      minNetMargin: 1,
+      minScore: 55,
+      minVolume1h: 10,
+    },
   },
   {
     id: 'low_vol_margins',
     label: 'Low Vol Wide',
-    description: 'Slower-moving high-value items with ≥25k GP post-tax spreads',
+    description: 'Slower-moving high-value items with ≥25K post-tax spreads',
     defaultSortBy: 'netMargin',
     defaultSortDir: 'desc',
+    family: 'profit',
+    spec: {
+      minNetMargin: 25_000,
+      minVolume24h: 5,
+      maxVolume24h: 100_000,
+    },
   },
   {
     id: 'fresh_movers',
@@ -170,13 +314,25 @@ export const WIKI_LIST_DEFS: readonly WikiListDef[] = [
     description: 'Traded within the last 10 minutes with positive post-tax margin',
     defaultSortBy: 'roiPct',
     defaultSortDir: 'desc',
+    family: 'liquidity',
+    spec: {
+      minNetMargin: 1,
+      minVolume24h: 200,
+      maxTradeAgeSeconds: 600,
+    },
   },
   {
     id: 'at_24h_highs',
     label: 'At 24h Highs',
-    description: 'Liquid items trading ≥1.5% above their 24h average high',
+    description: 'Sell price ≥1.5% above the 24h average high — momentum peaks',
     defaultSortBy: 'change24hPct',
     defaultSortDir: 'desc',
+    family: 'momentum',
+    spec: {
+      minNetMargin: 1,
+      minVolume24h: 500,
+      minSellVsAvgHigh24h: 1.015,
+    },
   },
   {
     id: 'overnight',
@@ -184,20 +340,39 @@ export const WIKI_LIST_DEFS: readonly WikiListDef[] = [
     description: 'Wider-spread items suited for 8–12h overnight holds',
     defaultSortBy: 'potential4hProfit',
     defaultSortDir: 'desc',
+    family: 'stability',
+    spec: {
+      minNetMargin: 1,
+      minVolume24h: 500,
+      minRoiPct: 0.5,
+      maxRoiPct: 15,
+      minScore: 50,
+    },
   },
   {
     id: 'high_alch',
     label: 'Alch Profit',
-    description: 'Positive High Alchemy profit after Nature rune cost',
+    description: 'Positive High Alchemy profit after the Nature rune cost',
     defaultSortBy: 'roiPct',
     defaultSortDir: 'desc',
+    family: 'alchemy',
+    spec: {
+      requireAlchProfit: true,
+      minVolume24h: 50,
+    },
   },
   {
     id: 'tax_free',
     label: 'Tax-Free',
-    description: 'Items exempt from the 2% GE tax (<50 GP or 47 official exempt IDs)',
+    description: 'Items exempt from the 2% GE tax (<50 GP or the 47 official exempt IDs)',
     defaultSortBy: 'volume1h',
     defaultSortDir: 'desc',
+    family: 'alchemy',
+    spec: {
+      taxExemptOnly: true,
+      minNetMargin: 1,
+      minVolume24h: 1000,
+    },
   },
   {
     id: 'watchlist',
@@ -205,6 +380,10 @@ export const WIKI_LIST_DEFS: readonly WikiListDef[] = [
     description: 'Your starred items',
     defaultSortBy: 'score',
     defaultSortDir: 'desc',
+    family: 'personal',
+    spec: {
+      watchlistOnly: true,
+    },
   },
 ] as const;
 
@@ -218,188 +397,53 @@ export const DEFAULT_PINNED_SCREENERS: readonly WikiListId[] = [
   'high_volume',
 ] as const;
 
-export const DEFAULT_NATURE_RUNE_PRICE = 100;
+export const DEFAULT_NATURE_RUNE_PRICE_VALUE = DEFAULT_NATURE_RUNE_PRICE;
 
 export function getWikiListDef(listId: WikiListId): WikiListDef {
   return WIKI_LIST_DEFS.find((def) => def.id === listId) ?? WIKI_LIST_DEFS[0];
 }
 
-export function isItemTaxExempt(item: Pick<MarketItem, 'id' | 'sellPrice'>): boolean {
-  return calculateGeTax({
-    side: 'sell',
-    unitPrice: item.sellPrice,
-    quantity: 1,
-    itemId: item.id,
-  }).isExempt;
+/** Returns every screener belonging to a family, preserving declaration order. */
+export function getWikiListsByFamily(family: ScreenerFamilyId): WikiListDef[] {
+  return WIKI_LIST_DEFS.filter((def) => def.family === family);
 }
 
+export function isItemTaxExempt(item: Pick<MarketItem, 'id' | 'sellPrice'>): boolean {
+  return isTaxExempt(item);
+}
+
+/**
+ * Net High Alchemy profit per cast. Prefers the precomputed `item.alchProfit`
+ * (which uses the live Nature rune cost basis) and falls back to raw math.
+ */
 export function calcAlchProfit(
   item: MarketItem,
   natureRunePrice = DEFAULT_NATURE_RUNE_PRICE
 ): number | null {
-  if (item.highAlch === null) return null;
-  return item.highAlch - item.buyPrice - natureRunePrice;
+  return resolveAlchProfit(item, natureRunePrice);
 }
 
+/**
+ * Primary screener predicate. `all` and `watchlist` are handled directly; every
+ * other preset defers to the shared {@link matchesFilterSpec} engine.
+ */
 export function matchesWikiList(
   item: MarketItem,
   listId: WikiListId,
   watchlistSet: ReadonlySet<number>,
   natureRunePrice = DEFAULT_NATURE_RUNE_PRICE
 ): boolean {
-  const avg24hMid =
-    item.avgHigh24h !== null && item.avgLow24h !== null
-      ? (item.avgHigh24h + item.avgLow24h) / 2
-      : item.avgLow24h ?? item.avgHigh24h;
-  const expectedHourlyVol = item.volume24h > 0 ? item.volume24h / 24 : 0;
-  const spreadPct = item.buyPrice > 0 ? ((item.sellPrice - item.buyPrice) / item.buyPrice) * 100 : 0;
+  if (listId === 'all') return true;
+  if (listId === 'watchlist') return watchlistSet.has(item.id);
 
-  switch (listId) {
-    case 'all':
-      return true;
-    case 'starter_flips':
-      return (
-        item.buyPrice >= 50_000 &&
-        item.buyPrice <= 500_000 &&
-        item.netMargin > 0 &&
-        item.roiPct >= 2 &&
-        item.roiPct <= 8 &&
-        item.volume24h >= 500
-      );
-    case 'high_margin':
-      return item.netMargin >= 50_000 && item.volume24h >= 20;
-    case 'price_dip':
-      return (
-        item.netMargin > 0 &&
-        item.volume24h >= 100 &&
-        avg24hMid !== null &&
-        avg24hMid > 0 &&
-        item.buyPrice <= avg24hMid * 0.98
-      );
-    case 'dumps_24h':
-      return (
-        item.change24hPct !== null &&
-        item.change24hPct <= -3 &&
-        item.volume24h >= 50 &&
-        item.buyPrice >= 1000
-      );
-    case 'bulk_margin':
-      return (
-        item.netMargin > 0 &&
-        item.volume1h >= 500 &&
-        item.buyLimit !== null &&
-        item.buyLimit >= 500 &&
-        (item.potential4hProfit ?? 0) >= 50_000
-      );
-    case 'high_volume':
-      return item.netMargin > 0 && item.volume1h >= 1000;
-    case 'at_24h_lows':
-      return (
-        item.netMargin > 0 &&
-        item.volume24h >= 500 &&
-        item.avgLow24h !== null &&
-        item.avgLow24h > 0 &&
-        item.buyPrice <= item.avgLow24h * 0.985
-      );
-    case 'spikes':
-      return (
-        item.change24hPct !== null &&
-        item.change24hPct >= 5 &&
-        item.volume24h >= 50 &&
-        item.buyPrice >= 500
-      );
-    case 'stable_flips':
-      return (
-        item.netMargin > 0 &&
-        item.volume1h >= 50 &&
-        item.volume24h >= 1_000 &&
-        item.change24hPct !== null &&
-        Math.abs(item.change24hPct) <= 2.5 &&
-        item.roiPct >= 0.5 &&
-        item.roiPct <= 6
-      );
-    case 'f2p':
-      return !item.members && item.netMargin > 0 && item.volume24h >= 100;
-    case 'volume_spike':
-      return (
-        item.netMargin > 0 &&
-        item.volume1h >= 50 &&
-        expectedHourlyVol >= 10 &&
-        item.volume1h >= expectedHourlyVol * 2
-      );
-    case 'oversold_dip':
-      return (
-        item.volume24h >= 100 &&
-        item.change24hPct !== null &&
-        item.change24hPct <= -5 &&
-        item.avgLow24h !== null &&
-        item.avgLow24h > 0 &&
-        item.buyPrice <= item.avgLow24h * 0.97
-      );
-    case 'momentum_recovery':
-      return (
-        item.netMargin > 0 &&
-        item.volume1h >= 20 &&
-        item.change24hPct !== null &&
-        item.change24hPct <= -2 &&
-        item.avgLow24h !== null &&
-        item.avgLow24h > 0 &&
-        item.sellPrice >= item.avgLow24h * 1.01
-      );
-    case 'low_volatility':
-      return (
-        item.netMargin > 0 &&
-        item.score >= 60 &&
-        item.volume24h >= 2_000 &&
-        item.change24hPct !== null &&
-        Math.abs(item.change24hPct) <= 1.5 &&
-        spreadPct <= 5
-      );
-    case 'volatile':
-      return (
-        item.netMargin > 0 &&
-        item.volume24h >= 20 &&
-        item.volume24h < 50_000 &&
-        ((item.change24hPct !== null && Math.abs(item.change24hPct) >= 6) || spreadPct >= 8)
-      );
-    case 'top_picks':
-      return item.netMargin > 0 && item.score >= 55 && item.volume1h >= 10;
-    case 'low_vol_margins':
-      return item.netMargin >= 25_000 && item.volume24h >= 5 && item.volume24h < 100_000;
-    case 'fresh_movers': {
-      const nowSec = Math.floor(Date.now() / 1000);
-      const latest = Math.max(item.highTime ?? 0, item.lowTime ?? 0);
-      return (
-        item.netMargin > 0 &&
-        item.volume24h >= 200 &&
-        latest > 0 &&
-        nowSec - latest <= 600
-      );
-    }
-    case 'at_24h_highs':
-      return (
-        item.netMargin > 0 &&
-        item.volume24h >= 500 &&
-        item.avgHigh24h !== null &&
-        item.avgHigh24h > 0 &&
-        item.sellPrice >= item.avgHigh24h * 1.015
-      );
-    case 'overnight':
-      return (
-        item.netMargin > 0 &&
-        item.volume24h >= 500 &&
-        item.roiPct >= 0.5 &&
-        item.roiPct <= 15 &&
-        item.score >= 50
-      );
-    case 'high_alch':
-      return (calcAlchProfit(item, natureRunePrice) ?? 0) > 0 && item.volume24h >= 50;
-    case 'tax_free':
-      return isItemTaxExempt(item) && item.netMargin > 0 && item.volume24h >= 1000;
-    case 'watchlist':
-      return watchlistSet.has(item.id);
-  }
+  const def = getWikiListDef(listId);
+  if (!def.spec) return true;
+  return matchesFilterSpec(item, def.spec, { watchlist: watchlistSet, natureRunePrice });
 }
+
+// ---------------------------------------------------------------------------
+// Next Suggestion queue
+// ---------------------------------------------------------------------------
 
 export interface NextSuggestionItem {
   item: MarketItem;
@@ -416,6 +460,15 @@ export interface BuildNextSuggestionsOptions {
   skippedIds?: ReadonlySet<number>;
   ignoredIds?: ReadonlySet<number>;
   limit?: number;
+  /**
+   * Optional extra predicate applied before ranking (e.g. a risk profile or a
+   * user filter). Keeps the queue and the screener agreeing on eligibility.
+   */
+  spec?: FilterSpec | null;
+  /** Minimum post-tax ROI floor; Gielinor Gains rejects return ≤ 1%. */
+  minRoiPct?: number | null;
+  /** Minimum 1h volume required for a suggestion to fill (thin items skipped). */
+  minVolume1h?: number | null;
 }
 
 function buildSuggestionTag(item: MarketItem): string {
@@ -451,13 +504,16 @@ export function buildNextSuggestions(
   opts?: BuildNextSuggestionsOptions
 ): NextSuggestionItem[] {
   const cashStackCap =
-    opts?.cashStackCap !== undefined && opts.cashStackCap !== null && opts.cashStackCap > 0
+    opts?.cashStackCap !== undefined && opts?.cashStackCap !== null && opts.cashStackCap > 0
       ? opts.cashStackCap
       : null;
   const members: MembersFilter = opts?.members ?? 'all';
   const skippedIds = opts?.skippedIds;
   const ignoredIds = opts?.ignoredIds;
   const limit = opts?.limit ?? 25;
+  const extraSpec = opts?.spec ?? null;
+  const minRoiPct = opts?.minRoiPct ?? null;
+  const minVolume1h = opts?.minVolume1h ?? 5;
 
   if (limit <= 0) return [];
 
@@ -467,7 +523,7 @@ export function buildNextSuggestions(
     if (skippedIds?.has(rawItem.id) || ignoredIds?.has(rawItem.id)) continue;
     if (rawItem.buyPrice <= 0 || rawItem.sellPrice <= 0) continue;
 
-    // Correct exact GE tax for any of the 47 exempt item IDs if snapshot taxed them
+    // Correct exact GE tax for any of the 47 exempt item IDs if the snapshot taxed them.
     let item = rawItem;
     if (rawItem.tax > 0 && isItemTaxExempt(rawItem)) {
       const exactMargin = rawItem.sellPrice - rawItem.buyPrice;
@@ -483,10 +539,12 @@ export function buildNextSuggestions(
     }
 
     if (item.netMargin <= 0) continue;
-    if (item.volume1h < 5) continue;
+    if (item.volume1h < minVolume1h) continue;
+    if (minRoiPct !== null && item.roiPct < minRoiPct) continue;
     if (members === 'members' && !item.members) continue;
     if (members === 'f2p' && item.members) continue;
     if (cashStackCap !== null && item.buyPrice > cashStackCap) continue;
+    if (extraSpec && !matchesFilterSpec(item, extraSpec)) continue;
 
     const baseLimit = item.buyLimit && item.buyLimit > 0 ? item.buyLimit : 100;
     const capQty = cashStackCap !== null ? Math.floor(cashStackCap / item.buyPrice) : baseLimit;

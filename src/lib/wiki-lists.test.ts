@@ -206,7 +206,7 @@ test('matchesWikiList evaluates low_vol_margins, fresh_movers, at_24h_lows, and 
   );
   assert.equal(
     matchesWikiList(
-      makeItem({ netMargin: 30_000, volume24h: 100_000 }),
+      makeItem({ netMargin: 30_000, volume24h: 100_001 }),
       'low_vol_margins',
       emptyWatch
     ),
@@ -273,10 +273,11 @@ test('matchesWikiList evaluates low_vol_margins, fresh_movers, at_24h_lows, and 
 test('matchesWikiList evaluates all 10 new preset screeners accurately', () => {
   const emptyWatch = new Set<number>();
 
-  // starter_flips: 50k..500k buyPrice, netMargin > 0, ROI 2..8%, vol24h >= 500
+  // starter_flips (Gielinor Gains isStarterValue): ROI >= 1%, buy <= 5M,
+  // 4h potential >= 25K, vol24h >= 200, vol1h >= 10.
   assert.equal(
     matchesWikiList(
-      makeItem({ buyPrice: 120_000, sellPrice: 128_000, netMargin: 5_440, roiPct: 4.53, volume24h: 800 }),
+      makeItem({ buyPrice: 120_000, sellPrice: 128_000, netMargin: 5_440, roiPct: 4.53, volume24h: 800, volume1h: 50, buyLimit: 10, potential4hProfit: 54_400 }),
       'starter_flips',
       emptyWatch
     ),
@@ -284,7 +285,7 @@ test('matchesWikiList evaluates all 10 new preset screeners accurately', () => {
   );
   assert.equal(
     matchesWikiList(
-      makeItem({ buyPrice: 600_000, netMargin: 20_000, roiPct: 3.3, volume24h: 800 }),
+      makeItem({ buyPrice: 600_000, netMargin: 20_000, roiPct: 3.33, volume24h: 800, volume1h: 50, buyLimit: 1, potential4hProfit: 20_000 }),
       'starter_flips',
       emptyWatch
     ),
@@ -399,10 +400,10 @@ test('matchesWikiList evaluates all 10 new preset screeners accurately', () => {
     false
   );
 
-  // momentum_recovery: netMargin > 0, vol1h >= 20, change24hPct <= -2, sellPrice >= avgLow24h * 1.01
+  // momentum_recovery: netMargin > 0, vol1h >= 20, change24hPct <= -2, sellPrice >= avgHigh24h * 1.01
   assert.equal(
     matchesWikiList(
-      makeItem({ netMargin: 150, volume1h: 30, change24hPct: -3.0, avgLow24h: 10_000, sellPrice: 10_200 }),
+      makeItem({ netMargin: 150, volume1h: 30, change24hPct: -3.0, avgHigh24h: 10_000, sellPrice: 10_200 }),
       'momentum_recovery',
       emptyWatch
     ),
@@ -410,7 +411,7 @@ test('matchesWikiList evaluates all 10 new preset screeners accurately', () => {
   );
   assert.equal(
     matchesWikiList(
-      makeItem({ netMargin: 150, volume1h: 30, change24hPct: -1.0, avgLow24h: 10_000, sellPrice: 10_200 }),
+      makeItem({ netMargin: 150, volume1h: 30, change24hPct: -1.0, avgHigh24h: 10_000, sellPrice: 10_200 }),
       'momentum_recovery',
       emptyWatch
     ),
@@ -584,4 +585,48 @@ test('buildNextSuggestions enforces cashStackCap, members filter, skippedIds, qt
   // Limit truncation
   const topOne = buildNextSuggestions(pool, { limit: 1 });
   assert.equal(topOne.length, 1);
+});
+
+test('buildNextSuggestions honours extra spec, minRoiPct and minVolume1h gates', () => {
+  const thinButPositive = makeItem({
+    id: 70,
+    buyPrice: 1_000,
+    sellPrice: 1_020,
+    netMargin: 10,
+    roiPct: 1,
+    volume1h: 3,
+    score: 60,
+  });
+  const solid = makeItem({
+    id: 71,
+    buyPrice: 50_000,
+    sellPrice: 53_000,
+    netMargin: 2_500,
+    roiPct: 5,
+    volume1h: 400,
+    score: 80,
+  });
+
+  // minVolume1h floor drops thin items; Gielinor Gains-like 1% return floor drops sub-1% ROI.
+  const byVolume = buildNextSuggestions([thinButPositive, solid], { minVolume1h: 50 });
+  assert.deepEqual(byVolume.map((s) => s.item.id), [71]);
+
+  const byRoi = buildNextSuggestions(
+    [
+      makeItem({ id: 80, buyPrice: 10_000, sellPrice: 10_050, netMargin: 50, roiPct: 0.5, volume1h: 100, score: 70 }),
+      solid,
+    ],
+    { minRoiPct: 1 }
+  );
+  assert.deepEqual(byRoi.map((s) => s.item.id), [71]);
+
+  // Extra spec (e.g. F2P risk profile) narrows eligibility without touching ranking rules.
+  const f2p = buildNextSuggestions(
+    [
+      makeItem({ id: 90, members: false, netMargin: 100, roiPct: 4, volume1h: 500, score: 70 }),
+      makeItem({ id: 91, members: true, netMargin: 100, roiPct: 4, volume1h: 500, score: 70 }),
+    ],
+    { spec: { members: 'f2p' } }
+  );
+  assert.deepEqual(f2p.map((s) => s.item.id), [90]);
 });

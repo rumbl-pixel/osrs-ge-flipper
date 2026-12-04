@@ -56,6 +56,7 @@ import type {
   SortField,
 } from '@/lib/types';
 import { computeItemSignals, type BadgeTone } from '@/lib/item-signals';
+import { BUDGET_TIERS, SCREENER_SORT_OPTIONS } from '@/lib/filter-engine';
 import {
   evaluateAlerts,
   loadDiscordWebhook,
@@ -79,6 +80,7 @@ import {
   applyUiPreferences,
   DEFAULT_UI_PREFERENCES,
   loadUiPreferences,
+  sameUiPreferences,
   saveUiPreferences,
   THEME_CHANGE_EVENT,
   toggleAestheticMode,
@@ -153,14 +155,8 @@ const SIGNAL_BADGE_CLASSES: Record<BadgeTone, string> = {
 
 const SIDEBAR_WIKI_LISTS = WIKI_LIST_DEFS.filter((def) => def.id !== 'watchlist');
 
-const CASH_STACK_OPTIONS: Array<{ label: string; value: number | null }> = [
-  { label: 'Any', value: null },
-  { label: '5M', value: 5_000_000 },
-  { label: '25M', value: 25_000_000 },
-  { label: '50M', value: 50_000_000 },
-  { label: '100M', value: 100_000_000 },
-  { label: '250M', value: 250_000_000 },
-];
+const CASH_STACK_OPTIONS: Array<{ label: string; value: number | null; hint: string }> =
+  BUDGET_TIERS.map((tier) => ({ label: tier.label, value: tier.cap, hint: tier.hint }));
 
 interface FilterState {
   minPrice: string;
@@ -251,34 +247,45 @@ export function MarketTerminal() {
   const [alertsHydrated, setAlertsHydrated] = useState<boolean>(false);
   const [enrichedTelemetry, setEnrichedTelemetry] = useState<LearningTelemetry | null>(null);
   const [uiPrefs, setUiPrefs] = useState<UiPreferences>(DEFAULT_UI_PREFERENCES);
+  const uiPrefsRef = useRef<UiPreferences>(uiPrefs);
   const [cleanTableCompact, setCleanTableCompact] = useState<boolean>(true);
 
+  useEffect(() => {
+    uiPrefsRef.current = uiPrefs;
+  }, [uiPrefs]);
+
   const handleToggleMode = useCallback((target?: AestheticMode) => {
-    setUiPrefs((prev) => {
-      const next = toggleAestheticMode(prev, target);
-      saveUiPreferences(next);
-      applyUiPreferences(next);
-      return next;
-    });
+    const next = toggleAestheticMode(uiPrefsRef.current, target);
+    if (next === uiPrefsRef.current) return;
+    // Side effects stay out of the state updater: React may run updaters during
+    // render, and applyUiPreferences dispatches THEME_CHANGE_EVENT synchronously.
+    uiPrefsRef.current = next;
+    setUiPrefs(next);
+    saveUiPreferences(next);
+    applyUiPreferences(next);
   }, []);
 
   const handleToggleCleanPolarity = useCallback(() => {
-    setUiPrefs((prev) => {
-      const next = toggleCleanPolarity(prev);
-      saveUiPreferences(next);
-      applyUiPreferences(next);
-      return next;
-    });
+    const next = toggleCleanPolarity(uiPrefsRef.current);
+    if (next === uiPrefsRef.current) return;
+    uiPrefsRef.current = next;
+    setUiPrefs(next);
+    saveUiPreferences(next);
+    applyUiPreferences(next);
   }, []);
 
   const isCleanMode = uiPrefs.mode === 'clean';
 
   useEffect(() => {
     const initialPrefs = loadUiPreferences();
+    uiPrefsRef.current = initialPrefs;
     setUiPrefs(initialPrefs);
     applyUiPreferences(initialPrefs);
     const onThemeChange = () => {
-      setUiPrefs(loadUiPreferences());
+      const next = loadUiPreferences();
+      if (sameUiPreferences(uiPrefsRef.current, next)) return;
+      uiPrefsRef.current = next;
+      setUiPrefs(next);
     };
     window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
     // Capture deep-link ?item=<id> on initial load
@@ -709,6 +716,14 @@ export function MarketTerminal() {
             return it.potential4hProfit;
           case 'volume1h':
             return it.volume1h;
+          case 'volume24h':
+            return it.volume24h;
+          case 'marginTimesVolume':
+            return it.netMargin * it.volume1h;
+          case 'buyPrice':
+            return it.buyPrice;
+          case 'alchProfit':
+            return it.alchProfit ?? (it.highAlch !== null ? it.highAlch - it.buyPrice - 100 : null);
           case 'change24hPct':
             return it.change24hPct;
           case 'score':
@@ -892,7 +907,7 @@ export function MarketTerminal() {
 
   return (
     <div
-      className={`min-h-screen bg-[var(--bg)] text-[var(--text)] ${
+      className={`min-h-screen bg-[var(--bg)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-[var(--text)] ${
         isCleanMode ? 'flex flex-col' : 'md:flex'
       } ${resizingSidebar ? 'select-none' : ''}`}
     >
@@ -914,7 +929,7 @@ export function MarketTerminal() {
       {/* Desktop Sidebar (visible in Bloomberg Terminal mode at md+) */}
       {!isCleanMode &&
         (sidebarCollapsed ? (
-        <div className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-12 md:shrink-0 md:flex-col md:items-center md:gap-2 md:border-r md:border-[var(--border)] md:bg-[var(--surface)] md:py-3">
+        <div className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-12 md:shrink-0 md:flex-col md:items-center md:gap-2 md:border-r md:border-[var(--border)] md:bg-[var(--surface)] md:py-3" style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top))' }}>
           <button
             type="button"
             onClick={() => {
@@ -932,6 +947,7 @@ export function MarketTerminal() {
             type="button"
             onClick={() => handleToggleMode('clean')}
             title="Switch to Modern Clean View"
+            aria-label="Switch to Modern Clean view"
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] text-[var(--accent)] transition hover:border-[var(--accent)]"
           >
             <Sparkles className="h-4 w-4" />
@@ -939,7 +955,7 @@ export function MarketTerminal() {
         </div>
       ) : (
         <aside
-          style={{ width: `${sidebarWidth}px` }}
+          style={{ width: `${sidebarWidth}px`, paddingTop: 'env(safe-area-inset-top)' }}
           className="relative hidden md:sticky md:top-0 md:flex md:h-screen md:shrink-0 md:flex-col md:border-r md:border-[var(--border)] md:bg-[var(--surface)]"
         >
           {/* Draggable right-edge resize handle */}
@@ -1311,7 +1327,7 @@ export function MarketTerminal() {
       <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
         {/* Mobile Header (Bloomberg mode only; Clean mode uses CleanTopNav) */}
         {!isCleanMode && (
-        <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] md:hidden">
+        <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] pt-[env(safe-area-inset-top)] md:hidden">
           <div className="flex items-center justify-between gap-2 px-3 py-2">
             <div className="flex min-w-0 items-center gap-2">
               <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] text-[var(--text)]">
@@ -1532,15 +1548,14 @@ export function MarketTerminal() {
                     setFilters((prev) => ({ ...prev, sortBy: e.target.value as SortField }))
                   }
                   aria-label="Sort items by"
-                  title="Sort scanner table by flip score, net margin, ROI %, 4h profit, 1h volume, or 24h change"
+                  title="Sort scanner table by score, margin, ROI %, 4h max, margin×volume, volume, price, alch profit, or 24h change"
                   className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1.5 text-[11px] font-bold text-[var(--accent)] focus:border-[var(--accent)] focus:outline-none"
                 >
-                  <option value="score">Score</option>
-                  <option value="netMargin">Margin</option>
-                  <option value="roiPct">ROI %</option>
-                  <option value="potential4hProfit">4h Max</option>
-                  <option value="volume1h">1h Vol</option>
-                  <option value="change24hPct">24h %</option>
+                  {SCREENER_SORT_OPTIONS.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
 
                 <button
@@ -1764,8 +1779,8 @@ export function MarketTerminal() {
         <main
           className={
             isCleanMode
-              ? 'mx-auto w-full max-w-[1280px] min-w-0 flex-1 space-y-5 overflow-x-hidden px-4 py-6 sm:px-8'
-              : 'w-full min-w-0 flex-1 space-y-3 overflow-x-hidden px-3.5 py-3.5 sm:px-5'
+              ? 'mx-auto w-full max-w-[1280px] min-w-0 flex-1 space-y-5 overflow-x-hidden px-4 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-8'
+              : 'w-full min-w-0 flex-1 space-y-3 overflow-x-hidden px-3.5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-5'
           }
         >
           {activeTab === 'settings' ? (
@@ -2128,12 +2143,11 @@ export function MarketTerminal() {
                     }
                     className="flex-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] font-bold text-[var(--accent)]"
                   >
-                    <option value="score">Score</option>
-                    <option value="netMargin">Margin</option>
-                    <option value="roiPct">ROI %</option>
-                    <option value="potential4hProfit">4h Max</option>
-                    <option value="volume1h">1h Vol</option>
-                    <option value="change24hPct">24h %</option>
+                    {SCREENER_SORT_OPTIONS.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -2475,7 +2489,7 @@ export function MarketTerminal() {
                       type="button"
                       onClick={() => setCleanTableCompact((v) => !v)}
                       title="Toggle between clean 5-column and full 8-column table"
-                      className="hidden h-8 items-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] px-2.5 font-medium text-[var(--muted)] transition hover:border-[var(--accent-fg)] hover:text-[var(--text)] md:inline-flex"
+                      className="hidden h-8 items-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--bg)] px-2.5 font-medium text-[var(--muted)] transition hover:border-[var(--accent-fg)] hover:text-[var(--text)] lg:inline-flex"
                     >
                       {cleanTableCompact ? '5-Col' : '8-Col'}
                     </button>
@@ -2530,7 +2544,10 @@ export function MarketTerminal() {
                     {snapshot ? ` / ${snapshot.totalItems.toLocaleString('en-US')}` : ''} items
                   </span>
                   {activeCashOption && activeCashOption.value !== null && (
-                    <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text)]">
+                    <span
+                      title={activeCashOption.hint}
+                      className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text)]"
+                    >
                       ≤ {activeCashOption.label}
                     </span>
                   )}
@@ -2599,7 +2616,7 @@ export function MarketTerminal() {
                 <>
                   {/* Desktop Table */}
                   {isCleanMode && cleanTableCompact ? (
-                    <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] md:block">
+                    <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] lg:block">
                       <table className="w-full border-collapse text-left text-sm">
                         <thead className="border-b border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--muted)]">
                           <tr>
@@ -2805,7 +2822,7 @@ export function MarketTerminal() {
                       </table>
                     </div>
                   ) : (
-                  <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] md:block">
+                  <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] lg:block">
                     <div className="overflow-x-auto">
                       <table className="w-full border-collapse text-left text-xs">
                         <thead className="border-b border-[var(--border)] bg-[var(--subtle)] text-[10px] font-bold tracking-wider text-[var(--muted)] uppercase">
@@ -3062,7 +3079,7 @@ export function MarketTerminal() {
                   )}
 
                   {/* Mobile Cards */}
-                  <div className="space-y-2 md:hidden">
+                  <div className="space-y-2 lg:hidden">
                     {pageItems.map((item) => {
                       const starred = watchlistSet.has(item.id);
                       const isSelected = activeDeskItem?.id === item.id;
