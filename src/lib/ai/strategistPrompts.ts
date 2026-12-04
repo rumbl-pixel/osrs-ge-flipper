@@ -33,6 +33,7 @@ const MODE_HEADERS: Readonly<Record<StrategistMode, string>> = {
   slot_triage: 'TASK: Audit active slots and issue a verdict of HOLD, REPRICE, or CUT per slot.',
   catalyst_audit: 'TASK: Analyze the catalyst/news context and produce a market-impact verdict.',
   flipbot_chat: 'TASK: Answer the trader conversationally using only the provided live market JSON.',
+  flipbot_light: 'TASK: Reply briefly to small talk or a simple question. No market data unless asked.',
 };
 
 export function buildStrategistSystemPrompt(mode: StrategistMode): string {

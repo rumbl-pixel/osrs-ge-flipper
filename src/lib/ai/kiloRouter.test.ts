@@ -215,10 +215,10 @@ test('callKiloStrategist does not mutate numeric input message', async () => {
   assert.equal(JSON.stringify(messages), original);
 });
 
-test('flipbot_chat uses Sonnet primary, Haiku fallback, 1600 token budget', () => {
+test('flipbot_chat uses Opus 5 primary, Sonnet fallback, 1600 token budget', () => {
   const cfg = resolveModelForMode('flipbot_chat', ENV);
-  assert.equal(cfg.defaultModel, '~anthropic/claude-sonnet-latest');
-  assert.equal(cfg.fallbackModel, '~anthropic/claude-haiku-latest');
+  assert.equal(cfg.defaultModel, 'anthropic/claude-opus-5');
+  assert.equal(cfg.fallbackModel, '~anthropic/claude-sonnet-latest');
   assert.equal(cfg.maxTokens, 1600);
 });
 
@@ -227,7 +227,7 @@ test('flipbot_chat honors KILO_MODEL_FLIPBOT override', () => {
   assert.equal(cfg.defaultModel, '~openai/gpt-chat-latest');
 });
 
-test('callKiloStrategist flipbot_chat falls back to Haiku on 503 from Sonnet', async () => {
+test('callKiloStrategist flipbot_chat falls back to Sonnet on 503 from Opus', async () => {
   const calls: string[] = [];
   const fetchFn = (async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as { model: string };
@@ -250,5 +250,12 @@ test('callKiloStrategist flipbot_chat falls back to Haiku on 503 from Sonnet', a
 
   assert.equal(result.usedFallback, true);
   assert.equal(result.text, 'Flipbot reply');
-  assert.deepEqual(calls, ['~anthropic/claude-sonnet-latest', '~anthropic/claude-haiku-latest']);
+  assert.deepEqual(calls, ['anthropic/claude-opus-5', '~anthropic/claude-sonnet-latest']);
 });
+
+test('flipbot_light uses near-free primary with Haiku fallback', () => {
+  const cfg = resolveModelForMode('flipbot_light', {} as NodeJS.ProcessEnv);
+  assert.equal(cfg.defaultModel, 'kilo-auto/free');
+  assert.equal(cfg.fallbackModel, '~anthropic/claude-haiku-latest');
+});
+

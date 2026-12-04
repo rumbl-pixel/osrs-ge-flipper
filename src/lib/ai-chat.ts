@@ -668,14 +668,44 @@ export function extractMentionedMarketItems(
     .map((entry) => entry.item);
 }
 
+export function classifyFlipbotIntent(message: string): 'light' | 'deep' {
+  const text = message.trim().toLowerCase();
+  if (!text) return 'light';
+  if (/\d/.test(text) || text.length > 140) return 'deep';
+  if (
+    /\b(flip|flips|margin|margins|profit|profits|roi|buy|sell|price|prices|pick|picks|risk|risky|safe|dump|dumps|spike|spikes|arb|arbitrage|ledger|portfolio|stack|cash|volume|limit|tax|should|recommend|analy[sz]e|review|compare|best|worth|item|items|market|regime|overnight|bulk|strategy|why)\b/.test(
+      text
+    )
+  ) {
+    return 'deep';
+  }
+  if (OSRS_ITEM_ALIASES.some((a) => a.pattern.test(text))) return 'deep';
+  return 'light';
+}
+
+export function buildFlipbotLightSystemInstruction(): string {
+  return [
+    'You are Flipbot, a friendly OSRS Grand Exchange flipping assistant inside GE Terminal.',
+    'For small talk and greetings, reply in one short sentence. Do not include market data, verdicts, or lists unless the user asks for them.',
+    'Never suggest automation, bots, or macros.',
+  ].join(' ');
+}
+
+export function buildFlipbotLightInput(messages: readonly FlipbotChatMessage[]): string {
+  const history = messages.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Flipbot'}: ${m.content}`);
+  return ['CONVERSATION:', ...history, '', 'Reply to the latest User message briefly.'].join('\n');
+}
+
 export function buildFlipbotSystemInstruction(customPersonaPrompt: string): string {
   const baseRules = [
     'You are Flipbot, an expert Old School RuneScape Grand Exchange flipping assistant inside GE Terminal.',
     'Display, tracking, and analysis ONLY: never suggest automation, bots, macros, or client scripts.',
     OSRS_TAX_GROUND_TRUTH,
-    'Ground every price, margin, ROI, volume, and score strictly in the LIVE MARKET DATA JSON provided in this prompt. Never invent or guess prices for items not present in the provided live data.',
-    'When recommending flips, cite exact live Buy GP, Sell GP, post-tax Net Margin, ROI%, 4h Buy Limit, and 1h/24h volume, plus a short execution risk note.',
-    'Keep responses concise, structured (bullet points or compact tables), and directly actionable for manual GE offers.',
+    'Answer the user\'s latest message only. Match length to the question: greetings and simple questions get one or two sentences; no market summary unless asked.',
+    'Use only numbers from the LIVE MARKET DATA JSON. Never invent prices, volumes, or ROI for items not present in it.',
+    'When recommending a flip, cite live Buy GP, Sell GP, post-tax Net Margin, ROI%, 4h Buy Limit, and 1h/24h volume in one compact line per item, plus one risk note.',
+    'Do not repeat the market regime, ledger, or filter rules unless the user asks about them.',
+    'Never end a reply mid-sentence. If data is missing, say so in one sentence.',
   ].join(' ');
 
   const trimmedPersona = customPersonaPrompt.trim();

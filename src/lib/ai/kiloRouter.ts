@@ -10,7 +10,12 @@
  *    Uses `fetch` so no extra SDK dependency is required.
  */
 
-export type StrategistMode = 'flip_scan' | 'slot_triage' | 'catalyst_audit' | 'flipbot_chat';
+export type StrategistMode =
+  | 'flip_scan'
+  | 'slot_triage'
+  | 'catalyst_audit'
+  | 'flipbot_chat'
+  | 'flipbot_light';
 
 export interface StrategistModelConfig {
   /** Primary (cheapest accurate) model for the task type. */
@@ -46,13 +51,19 @@ export const STRATEGIST_MODEL_CONFIG: Readonly<Record<StrategistMode, Strategist
     maxTokens: 1200,
     temperature: 0.2,
   },
-  // Flipbot chat: quality over raw cost. Sonnet-class model for accurate,
-  // number-citing analyst answers; Haiku as the in-gateway fallback.
+  // Flipbot deep analysis (picks, risk, ledger review): most capable model.
   flipbot_chat: {
-    defaultModel: '~anthropic/claude-sonnet-latest',
-    fallbackModel: '~anthropic/claude-haiku-latest',
+    defaultModel: 'anthropic/claude-opus-5',
+    fallbackModel: '~anthropic/claude-sonnet-latest',
     maxTokens: 1600,
     temperature: 0.3,
+  },
+  // Flipbot small talk / quick lookups: near-free model.
+  flipbot_light: {
+    defaultModel: 'kilo-auto/free',
+    fallbackModel: '~anthropic/claude-haiku-latest',
+    maxTokens: 300,
+    temperature: 0.5,
   },
 };
 
@@ -62,6 +73,7 @@ const MODE_ENV_KEYS: Readonly<Record<StrategistMode, keyof typeof process.env>> 
   slot_triage: 'KILO_MODEL_SLOT_TRIAGE',
   catalyst_audit: 'KILO_MODEL_CATALYST_AUDIT',
   flipbot_chat: 'KILO_MODEL_FLIPBOT',
+  flipbot_light: 'KILO_MODEL_FLIPBOT_LIGHT',
 };
 
 /**

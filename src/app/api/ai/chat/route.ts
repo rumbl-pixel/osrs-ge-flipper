@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   buildFlipbotChatInput,
+  buildFlipbotLightInput,
+  buildFlipbotLightSystemInstruction,
   buildFlipbotSystemInstruction,
   buildPublicMarketBrief,
   callGeminiFast,
+  classifyFlipbotIntent,
   extractMentionedMarketItems,
   getDefaultGeminiModel,
   selectReferencedItems,
@@ -334,16 +337,25 @@ export async function POST(req: NextRequest) {
 
     let reply: string | null = null;
     let replyModel = '';
+    const intent = classifyFlipbotIntent(latestUserMsg);
+    const lightSystem = buildFlipbotLightSystemInstruction();
+    const lightInput = buildFlipbotLightInput(messages);
 
     if (kiloKey) {
       try {
         const kiloRes = await callKiloStrategist({
-          mode: 'flipbot_chat',
+          mode: intent === 'light' ? 'flipbot_light' : 'flipbot_chat',
           apiKey: kiloKey,
-          messages: [
-            { role: 'system', content: systemInstruction },
-            { role: 'user', content: promptInput },
-          ],
+          messages:
+            intent === 'light'
+              ? [
+                  { role: 'system', content: lightSystem },
+                  { role: 'user', content: lightInput },
+                ]
+              : [
+                  { role: 'system', content: systemInstruction },
+                  { role: 'user', content: promptInput },
+                ],
           timeoutMs: GEMINI_CHAT_TIMEOUT_MS,
         });
         reply = kiloRes.text;
@@ -359,9 +371,9 @@ export async function POST(req: NextRequest) {
       const geminiRes = await callGeminiFast({
         apiKey: geminiKey,
         model: getDefaultGeminiModel(),
-        systemInstruction,
-        input: promptInput,
-        maxOutputTokens: 1600,
+        systemInstruction: intent === 'light' ? lightSystem : systemInstruction,
+        input: intent === 'light' ? lightInput : promptInput,
+        maxOutputTokens: intent === 'light' ? 300 : 1600,
         timeoutMs: GEMINI_CHAT_TIMEOUT_MS,
       });
       reply = geminiRes.text;
