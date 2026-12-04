@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Check,
   Copy,
@@ -391,6 +392,12 @@ export function NextSuggestionCard({
     setCopiedKey(null);
   };
 
+  const handlePrev = () => {
+    if (suggestions.length <= 1) return;
+    setIndex((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+    setCopiedKey(null);
+  };
+
   const handleReset = () => {
     setSkippedIds(new Set());
     setIndex(0);
@@ -441,6 +448,16 @@ export function NextSuggestionCard({
           >
             <RefreshCw className={`h-3 w-3 ${refreshing || loadingEnriched ? 'animate-spin' : ''}`} />
             <span>{refreshing ? 'LEARNING...' : 'LEARN'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handlePrev}
+            disabled={suggestions.length <= 1}
+            title="Go back to the previous ranked suggestion"
+            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] min-h-[34px] px-2.5 py-1 font-bold text-[var(--text)] transition hover:border-[var(--accent)] disabled:opacity-40"
+          >
+            <ArrowLeft className="h-3 w-3" />
+            <span>BACK</span>
           </button>
           <button
             type="button"
