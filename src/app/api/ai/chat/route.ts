@@ -19,9 +19,11 @@ import {
 import { callKiloStrategist } from '@/lib/ai/kiloRouter';
 import {
   applyMemoryCommands,
+  buildLearnedPromptBlock,
   buildMemoryPromptBlock,
   extractMemoryCommands,
   hasMemoryCommands,
+  loadFlipbotLearnedProfile,
   loadFlipbotMemory,
   saveFlipbotMemory,
 } from '@/lib/flipbot-memory';
@@ -288,10 +290,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
-    const [snapshot, syncSettings, storedMemory] = await Promise.all([
+    const [snapshot, syncSettings, storedMemory, learnedProfile] = await Promise.all([
       fetchMarketSnapshot(),
       loadFuSyncSettings(supabase),
       loadFlipbotMemory(supabase),
+      loadFlipbotLearnedProfile(supabase),
     ]);
 
     const effectiveAccount =
@@ -328,6 +331,7 @@ export async function POST(req: NextRequest) {
       }
     }
     const memoryBlock = buildMemoryPromptBlock(activeMemory);
+    const learnedBlock = buildLearnedPromptBlock(learnedProfile);
     const marketToday = computeMarketTodayReading(snapshot.items);
 
     const memberFiltered = snapshot.items.filter((item) => {
@@ -375,7 +379,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const systemInstruction = [buildFlipbotSystemInstruction(syncSettings.flipbotSystemPrompt), memoryBlock]
+    const systemInstruction = [
+      buildFlipbotSystemInstruction(syncSettings.flipbotSystemPrompt),
+      learnedBlock,
+      memoryBlock,
+    ]
       .filter(Boolean)
       .join('\n\n');
     const intent =
@@ -400,7 +408,9 @@ export async function POST(req: NextRequest) {
 
     let reply: string | null = memoryAck;
     let replyModel = '';
-    const lightSystem = [buildFlipbotLightSystemInstruction(), memoryBlock].filter(Boolean).join('\n\n');
+    const lightSystem = [buildFlipbotLightSystemInstruction(), learnedBlock, memoryBlock]
+      .filter(Boolean)
+      .join('\n\n');
     const lightInput = buildFlipbotLightInput(messages);
 
     if (reply === null && kiloKey) {

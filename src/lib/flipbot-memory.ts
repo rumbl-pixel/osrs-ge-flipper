@@ -252,3 +252,242 @@ export async function saveFlipbotMemory(
     throw new Error(`Failed to save Flipbot memory: ${error.message}`);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Learned profile ("Learn & Refresh")
+// ---------------------------------------------------------------------------
+
+export const FLIPBOT_LEARNING_KEY = 'flipbot_learning';
+export const LEARNED_AFFINITY_THRESHOLD = 5;
+export const MAX_LEARNED_ITEMS = 20;
+export const MAX_LEARNED_SYMBOLS = 8;
+
+/**
+ * A deterministic, persisted summary of what the user's own flip history says
+ * about how Flipbot should advise them. Built only from aggregate trade stats
+ * (win rate, ROI, realized profit) — never from an LLM.
+ */
+export interface FlipbotLearnedProfile {
+  learnedAt: string;
+  /** Personal trades analyzed to derive this profile. */
+  tradesAnalyzed: number;
+  /** How many distinct items contributed a positive/negative signal. */
+  itemsLearned: number;
+  /** All-time personal win rate across analyzed trades (%). */
+  globalWinRatePct: number | null;
+  avgRoiPct: number | null;
+  totalRealizedProfit: number;
+  /** Medians for fill time of the user's wins/losses (minutes). */
+  avgFillMinutes: number | null;
+  /** Items to bias toward, ranked by positive affinity delta. */
+  favorites: FlipbotLearnedItem[];
+  /** Items to bias against, ranked by negative affinity delta. */
+  avoid: FlipbotLearnedItem[];
+  epochs: number;
+}
+
+export interface FlipbotLearnedItem {
+  itemId: number;
+  itemName: string;
+  flipCount: number;
+  winRatePct: number;
+  avgRoiPct: number;
+  totalRealizedProfit: number;
+  affinity: number;
+}
+
+export const EMPTY_FLIPBOT_LEARNING: FlipbotLearnedProfile = {
+  learnedAt: '',
+  tradesAnalyzed: 0,
+  itemsLearned: 0,
+  globalWinRatePct: null,
+  avgRoiPct: null,
+  totalRealizedProfit: 0,
+  avgFillMinutes: null,
+  favorites: [],
+  avoid: [],
+  epochs: 0,
+};
+
+interface LearnInputItem {
+  itemId: number;
+  itemName: string;
+  flipCount: number;
+  rawWinRatePct: number;
+  avgRoiPct: number;
+  totalRealizedProfit: number;
+  affinityScoreDelta: number;
+  medianFillMinutes?: number | null;
+}
+
+interface LearnInputProfile {
+  totalMatchesAnalyzed: number;
+  globalWinRatePct: number | null;
+  avgRoiPct: number | null;
+  totalRealizedProfit: number;
+  byItemId: Record<number, LearnInputItem>;
+}
+
+/**
+ * Derives the learned profile from a personal flip-history aggregate. Pure and
+ * deterministic so it is unit-testable and identical on every run for the same
+ * history. `epochs` increments each time the user clicks Learn so the UI can
+ * tell a fresh learn apart from a stale one.
+ */
+export function buildLearnedProfile(
+  profile: LearnInputProfile,
+  previousEpochs = 0,
+  nowIso: string = new Date().toISOString()
+): FlipbotLearnedProfile {
+  const items = Object.values(profile.byItemId);
+  const favorites: FlipbotLearnedItem[] = [];
+  const avoid: FlipbotLearnedItem[] = [];
+  let fillSamples = 0;
+  let fillSum = 0;
+
+  for (const item of items) {
+    const learned: FlipbotLearnedItem = {
+      itemId: item.itemId,
+      itemName: item.itemName,
+      flipCount: item.flipCount,
+      winRatePct: Number(item.rawWinRatePct.toFixed(1)),
+      avgRoiPct: Number(item.avgRoiPct.toFixed(2)),
+      totalRealizedProfit: item.totalRealizedProfit,
+      affinity: Number(item.affinityScoreDelta.toFixed(2)),
+    };
+    if (item.medianFillMinutes !== null && item.medianFillMinutes !== undefined) {
+      fillSum += item.medianFillMinutes;
+      fillSamples += 1;
+    }
+    if (learned.affinity >= LEARNED_AFFINITY_THRESHOLD) favorites.push(learned);
+    else if (learned.affinity <= -LEARNED_AFFINITY_THRESHOLD) avoid.push(learned);
+  }
+
+  favorites.sort((a, b) => b.affinity - a.affinity || b.totalRealizedProfit - a.totalRealizedProfit);
+  avoid.sort((a, b) => a.affinity - b.affinity || a.totalRealizedProfit - b.totalRealizedProfit);
+
+  const topFavorites = favorites.slice(0, MAX_LEARNED_SYMBOLS);
+  const topAvoid = avoid.slice(0, MAX_LEARNED_SYMBOLS);
+
+  return {
+    learnedAt: nowIso,
+    tradesAnalyzed: profile.totalMatchesAnalyzed,
+    itemsLearned: items.length,
+    globalWinRatePct: profile.globalWinRatePct,
+    avgRoiPct: profile.avgRoiPct,
+    totalRealizedProfit: profile.totalRealizedProfit,
+    avgFillMinutes: fillSamples > 0 ? Math.round(fillSum / fillSamples) : null,
+    favorites: topFavorites,
+    avoid: topAvoid,
+    epochs: items.length > 0 ? previousEpochs + 1 : previousEpochs,
+  };
+}
+
+export function normalizeLearnedProfile(raw: unknown): FlipbotLearnedProfile {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...EMPTY_FLIPBOT_LEARNING };
+  }
+  const rec = raw as Record<string, unknown>;
+  const readItems = (val: unknown): FlipbotLearnedItem[] => {
+    if (!Array.isArray(val)) return [];
+    const out: FlipbotLearnedItem[] = [];
+    for (const entry of val) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const e = entry as Record<string, unknown>;
+      const itemId = Number(e.itemId);
+      if (!Number.isInteger(itemId) || itemId <= 0) continue;
+      out.push({
+        itemId,
+        itemName: typeof e.itemName === 'string' ? e.itemName.slice(0, 120) : `Item #${itemId}`,
+        flipCount: Number(e.flipCount) || 0,
+        winRatePct: Number(e.winRatePct) || 0,
+        avgRoiPct: Number(e.avgRoiPct) || 0,
+        totalRealizedProfit: Number(e.totalRealizedProfit) || 0,
+        affinity: Number(e.affinity) || 0,
+      });
+    }
+    return out.slice(0, MAX_LEARNED_ITEMS);
+  };
+  const numOrNull = (v: unknown): number | null =>
+    typeof v === 'number' && Number.isFinite(v) ? v : null;
+  return {
+    learnedAt: typeof rec.learnedAt === 'string' ? rec.learnedAt : '',
+    tradesAnalyzed: Number(rec.tradesAnalyzed) || 0,
+    itemsLearned: Number(rec.itemsLearned) || 0,
+    globalWinRatePct: numOrNull(rec.globalWinRatePct),
+    avgRoiPct: numOrNull(rec.avgRoiPct),
+    totalRealizedProfit: Number(rec.totalRealizedProfit) || 0,
+    avgFillMinutes: numOrNull(rec.avgFillMinutes),
+    favorites: readItems(rec.favorites),
+    avoid: readItems(rec.avoid),
+    epochs: Number(rec.epochs) || 0,
+  };
+}
+
+/** Builds the advisor prompt block describing learned behavior. */
+export function buildLearnedPromptBlock(profile: FlipbotLearnedProfile): string {
+  if (!profile.learnedAt || profile.tradesAnalyzed === 0) return '';
+  const lines: string[] = [];
+  lines.push(
+    `LEARNED FROM ${profile.tradesAnalyzed} PERSONAL TRADES (${profile.itemsLearned} items, learned ${profile.learnedAt.slice(0, 10)}):`
+  );
+  if (profile.globalWinRatePct !== null) {
+    lines.push(`- Overall win rate: ${profile.globalWinRatePct.toFixed(0)}%`);
+  }
+  if (profile.avgRoiPct !== null) {
+    lines.push(`- Avg net ROI per flip: ${profile.avgRoiPct.toFixed(2)}%`);
+  }
+  if (profile.avgFillMinutes !== null) {
+    lines.push(`- Typical fill time: ${profile.avgFillMinutes} min`);
+  }
+  if (profile.favorites.length > 0) {
+    const favs = profile.favorites
+      .map((f) => `${f.itemName} (${f.flipCount}x, ${f.winRatePct.toFixed(0)}% win, ${f.avgRoiPct.toFixed(1)}% ROI)`)
+      .join('; ');
+    lines.push(`- User has historically profited on: ${favs}`);
+  }
+  if (profile.avoid.length > 0) {
+    const av = profile.avoid
+      .map((f) => `${f.itemName} (${f.flipCount}x, ${f.winRatePct.toFixed(0)}% win)`)
+      .join('; ');
+    lines.push(`- User has historically lost on: ${av}`);
+  }
+  lines.push(
+    'Use this to favor the user\'s proven items and warn about repeat losers; do not invent figures beyond these.'
+  );
+  return lines.join('\n');
+}
+
+export async function loadFlipbotLearnedProfile(
+  supabase: SupabaseClient | null
+): Promise<FlipbotLearnedProfile> {
+  if (!supabase) return { ...EMPTY_FLIPBOT_LEARNING };
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', FLIPBOT_LEARNING_KEY)
+      .maybeSingle();
+    if (error || !data) return { ...EMPTY_FLIPBOT_LEARNING };
+    return normalizeLearnedProfile(data.value);
+  } catch {
+    return { ...EMPTY_FLIPBOT_LEARNING };
+  }
+}
+
+export async function saveFlipbotLearnedProfile(
+  supabase: SupabaseClient,
+  profile: FlipbotLearnedProfile
+): Promise<void> {
+  const { error } = await supabase.from('app_settings').upsert(
+    {
+      key: FLIPBOT_LEARNING_KEY,
+      value: profile,
+      updated_at: profile.learnedAt || new Date().toISOString(),
+    },
+    { onConflict: 'key' }
+  );
+  if (error) {
+    throw new Error(`Failed to save Flipbot learned profile: ${error.message}`);
+  }
+}

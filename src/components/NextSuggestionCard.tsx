@@ -175,6 +175,10 @@ export function NextSuggestionCard({
   const [loadingEnriched, setLoadingEnriched] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [enrichError, setEnrichError] = useState<string | null>(null);
+  const [learnResult, setLearnResult] = useState<{
+    status: 'learned' | 'skipped';
+    message: string;
+  } | null>(null);
 
   const fetchControllerRef = useRef<AbortController | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -210,6 +214,7 @@ export function NextSuggestionCard({
         setLoadingEnriched(true);
       }
       setEnrichError(null);
+      setLearnResult(null);
 
       try {
         let res: Response;
@@ -242,7 +247,15 @@ export function NextSuggestionCard({
           throw new Error(`HTTP ${res.status}`);
         }
         const rawText = await res.text();
-        const json = rawText ? (JSON.parse(rawText) as EnrichedSuggestionsResponse) : null;
+        const json = rawText
+          ? (JSON.parse(rawText) as EnrichedSuggestionsResponse & {
+              learning?: {
+                status: 'learned' | 'skipped';
+                reason?: string;
+                profile?: { tradesAnalyzed: number; itemsLearned: number; epochs: number };
+              };
+            })
+          : null;
         if (!controller.signal.aborted && json && Array.isArray(json.suggestions)) {
           clientEnrichedCache.set(cacheKey, {
             expiresAt: Date.now() + CLIENT_ENRICHED_TTL_MS,
@@ -250,6 +263,20 @@ export function NextSuggestionCard({
           });
           setEnrichedData(json);
           onTelemetryChangeRef.current?.(json.telemetry ?? null);
+          if (isManualRefresh && json.learning) {
+            const { status, reason, profile } = json.learning;
+            if (status === 'learned' && profile) {
+              setLearnResult({
+                status: 'learned',
+                message: `Learned from ${profile.tradesAnalyzed.toLocaleString('en-US')} trades · ${profile.itemsLearned} items`,
+              });
+            } else {
+              setLearnResult({
+                status: 'skipped',
+                message: reason ?? 'Nothing new to learn yet.',
+              });
+            }
+          }
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -409,11 +436,11 @@ export function NextSuggestionCard({
             type="button"
             onClick={() => void fetchEnriched({ forceRefresh: true })}
             disabled={refreshing || loadingEnriched}
-            title="Re-fetch Wiki 1h/6h timeseries and personal flip history"
+            title="Re-scan Wiki 1h/6h timeseries and teach Flipbot from your personal flip history"
             className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--accent-bg)] min-h-[34px] px-2.5 py-1 font-bold text-[var(--accent-fg)] transition hover:border-[var(--accent)] disabled:opacity-45"
           >
             <RefreshCw className={`h-3 w-3 ${refreshing || loadingEnriched ? 'animate-spin' : ''}`} />
-            <span>{refreshing ? 'LEARNING...' : 'LEARN & REFRESH'}</span>
+            <span>{refreshing ? 'LEARNING...' : 'LEARN'}</span>
           </button>
           <button
             type="button"
@@ -682,6 +709,22 @@ export function NextSuggestionCard({
           )}
 
           {/* Learning Telemetry Strip */}
+          {learnResult && (
+            <div
+              className={`mt-2.5 flex items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-mono text-[10px] ${
+                learnResult.status === 'learned'
+                  ? 'border-[var(--green-border)] bg-[var(--green-bg)] text-[var(--green)]'
+                  : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)]'
+              }`}
+            >
+              <Database className="h-3 w-3 shrink-0" />
+              <span className="font-bold uppercase">
+                {learnResult.status === 'learned' ? 'FLIPBOT LEARNED' : 'NOTHING TO LEARN'}
+              </span>
+              <span className="text-[var(--muted)]">·</span>
+              <span>{learnResult.message}</span>
+            </div>
+          )}
           {telemetry && (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 font-mono text-[10px] text-[var(--dim)] tabular-nums">
               <div className="flex flex-wrap items-center gap-2">

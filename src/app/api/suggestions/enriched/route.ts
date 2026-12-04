@@ -5,13 +5,69 @@ import {
   getClientIp,
 } from '@/lib/auth';
 import {
+  buildLearnedProfile,
+  loadFlipbotLearnedProfile,
+  saveFlipbotLearnedProfile,
+  type FlipbotLearnedProfile,
+} from '@/lib/flipbot-memory';
+import {
   captureWikiPriceSnapshotToSupabase,
   getEnrichedSuggestions,
+  loadPersonalFlipHistoryFromSupabase,
 } from '@/lib/suggestion-learning';
+import { getSupabaseAdmin } from '@/lib/supabase-fifo';
 import type { MembersFilter } from '@/lib/types';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
+
+interface LearningResult {
+  status: 'learned' | 'skipped';
+  reason?: string;
+  profile: FlipbotLearnedProfile;
+}
+
+/**
+ * Recomputes the learned profile from the user's Supabase trade history and
+ * persists it under `flipbot_learning`. All figures come from the deterministic
+ * history aggregate — no model involvement.
+ */
+async function persistFlipbotLearning(): Promise<LearningResult> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return {
+      status: 'skipped',
+      reason: 'Supabase is not configured, so there is no personal history to learn from.',
+      profile: await loadFlipbotLearnedProfile(null),
+    };
+  }
+
+  const history = await loadPersonalFlipHistoryFromSupabase(supabase);
+  if (history.totalMatchesAnalyzed === 0) {
+    return {
+      status: 'skipped',
+      reason: 'No completed flips found yet. Log or import trades, then learn again.',
+      profile: await loadFlipbotLearnedProfile(supabase),
+    };
+  }
+
+  const previous = await loadFlipbotLearnedProfile(supabase);
+  const learned = buildLearnedProfile(history, previous.epochs);
+  try {
+    await saveFlipbotLearnedProfile(supabase, learned);
+  } catch (err) {
+    console.warn(
+      'persistFlipbotLearning save failed:',
+      err instanceof Error ? err.message : String(err)
+    );
+    return {
+      status: 'learned',
+      reason: 'Learned this session, but the profile could not be saved for later sessions.',
+      profile: learned,
+    };
+  }
+  return { status: 'learned', profile: learned };
+}
 
 const VALID_MEMBERS = new Set<MembersFilter>(['all', 'members', 'f2p']);
 const REFRESH_LIMIT = 10;
@@ -245,10 +301,16 @@ export async function POST(req: NextRequest) {
       refresh: true,
     });
 
+    // "Learn & Refresh": recompute and persist what the user's own flip history
+    // says about how Flipbot should advise them. Deterministic (no LLM); chat
+    // reads this back on the next message.
+    const learning = await persistFlipbotLearning();
+
     return NextResponse.json(
       {
         ...payload,
         snapshotCapture,
+        learning,
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );

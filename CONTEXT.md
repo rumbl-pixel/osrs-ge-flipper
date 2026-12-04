@@ -19,6 +19,7 @@
 - **Market data:** `GET /api/market` joins Wiki `/mapping`, `/latest`, `/1h`, `/24h`; `GET /api/market/[id]/timeseries` serves `5m/1h/6h/24h`.
 - **Import/ingest paths:** `POST /api/import/flipping-utilities`, `POST /api/bookkeeping/mobile-trade`, `POST /api/trades` (RuneLite Exchange Logger), `POST /api/settings/sync`. All recompute through `src/lib/supabase-fifo.ts`.
 - **AI paths:** `POST /api/ai/suggest` (Gemini flip advisor, rate-limited), `POST /api/ai/chat` (Flipbot; prefers `KILO_API_KEY`, falls back to Gemini), `POST /api/strategist`, `GET /api/ai/status`.
+- **Flipbot learning:** the Next Suggestion "LEARN" button calls `POST /api/suggestions/enriched` with `action: 'refresh'`, which also recomputes the user's learned profile from their Supabase trade history (`buildLearnedProfile` in `src/lib/flipbot-memory.ts`) and persists it under `app_settings` key `flipbot_learning`. `POST /api/ai/chat` loads it (`loadFlipbotLearnedProfile`) and injects a learned-favorites/avoid block into the system prompt so advice reflects the user's own results. All figures come from the deterministic history aggregate — never the model. Stored alongside explicit `flipbot_memory` facts.
 - **Evidence:** `POST /api/evidence/plan` shells out to a separate local Python repo via `EVIDENCE_FLIPPER_DIR` (`src/lib/evidence-bridge.ts`); no-ops when unset. When the local holder is present its "what to buy" picks are re-stamped by the TS engine (`mergeTsEnginePlan`) so tax, size, sell target and EV are always computed in TypeScript.
 
 ## Database
