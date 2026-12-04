@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { calculateGeTax } from '@/config/ge-tax-rules';
+import {
+  CONTEXT_TIMESTEP,
+  contextStepSeconds,
+  mergeChartHistory,
+  stepSeconds,
+  WINDOW_CONTEXT_SECONDS,
+} from '@/lib/chart-history';
 import { fetchItemTimeseries } from '@/lib/wiki-api';
 import type { TimeseriesPoint, TimeseriesTimestep } from '@/lib/types';
 
@@ -16,6 +23,32 @@ const WINDOW_SECONDS: Record<Exclude<TimeseriesWindow, 'all'>, number> = {
 };
 
 const VALID_WINDOWS = new Set<TimeseriesWindow>(['6h', '24h', '7d', '30d', '90d', 'all']);
+
+/** Extra back-history (seconds) so panning/zooming left never shows a void. */
+const CONTEXT_LOOKBACK_SECONDS: Record<TimeseriesWindow, number> = {
+  '6h': WINDOW_CONTEXT_SECONDS['6h'],
+  '24h': WINDOW_CONTEXT_SECONDS['24h'],
+  '7d': WINDOW_CONTEXT_SECONDS['7d'],
+  '30d': WINDOW_CONTEXT_SECONDS['30d'],
+  '90d': WINDOW_CONTEXT_SECONDS['90d'],
+  all: 0,
+};
+
+const MAX_CONTEXT_POINTS = 3_000;
+
+function sliceContextBefore(
+  points: TimeseriesPoint[],
+  windowPoints: TimeseriesPoint[],
+  lookbackSeconds: number
+): TimeseriesPoint[] {
+  if (lookbackSeconds <= 0 || windowPoints.length === 0) return [];
+  const windowStart = windowPoints[0].timestamp;
+  const cutoff = windowStart - lookbackSeconds;
+  const context = points.filter((pt) => pt.timestamp < windowStart && pt.timestamp >= cutoff);
+  if (context.length <= MAX_CONTEXT_POINTS) return context;
+  // Keep the most recent history nearest the window start.
+  return context.slice(context.length - MAX_CONTEXT_POINTS);
+}
 
 export interface TimeseriesSummary {
   pointCount: number;
@@ -227,11 +260,50 @@ export async function GET(
 
   try {
     const rawPoints = await fetchItemTimeseries(itemId, timestep);
-    const points = sliceByWindow(rawPoints, windowKey);
-    const summary = buildSummary(points, itemId);
+    const windowPoints = sliceByWindow(rawPoints, windowKey);
+    const summary = buildSummary(windowPoints, itemId);
+
+    // Back-history context: fetch a finer Wiki timestep so the chart has data
+    // to the left of the window. Never fatal — window data alone still renders.
+    const lookbackSeconds = CONTEXT_LOOKBACK_SECONDS[windowKey];
+    const contextTimestep = CONTEXT_TIMESTEP[timestep];
+    let historyPoints = windowPoints;
+    let contextPointCount = 0;
+
+    if (lookbackSeconds > 0 && contextTimestep) {
+      try {
+        const finerPoints = await fetchItemTimeseries(itemId, contextTimestep);
+        const contextPoints = sliceContextBefore(finerPoints, windowPoints, lookbackSeconds);
+        contextPointCount = contextPoints.length;
+        historyPoints = mergeChartHistory({
+          windowPoints,
+          contextPoints,
+          windowStepSeconds: stepSeconds(timestep),
+          contextStepSeconds: contextStepSeconds(contextTimestep),
+        });
+      } catch {
+        historyPoints = windowPoints;
+        contextPointCount = 0;
+      }
+    }
+
+    // Only annotate/trim when a genuine extension happened; otherwise point at
+    // the exact window slice so clients can fall back to it.
+    const history =
+      historyPoints.length > windowPoints.length ? historyPoints : undefined;
 
     return NextResponse.json(
-      { itemId, timestep, window: windowKey, points, summary },
+      {
+        itemId,
+        timestep,
+        window: windowKey,
+        points: windowPoints,
+        history,
+        summary,
+        historyMeta: contextTimestep
+          ? { contextTimestep, contextPointCount, lookbackSeconds }
+          : null,
+      },
       {
         status: 200,
         headers: {

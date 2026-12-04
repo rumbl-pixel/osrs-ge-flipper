@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import {
   ColorType,
   CrosshairMode,
@@ -21,6 +22,14 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { calculateGeTax } from '@/config/ge-tax-rules';
+import {
+  clampToLatest,
+  isPinnedToLatest,
+  pinnedLogicalRange,
+  pinnedVisibleBars,
+  refreshDueSeconds,
+  type VisibleLogicalRange,
+} from '@/lib/chart-history';
 import {
   formatCompactNumber,
   formatGp,
@@ -537,6 +546,11 @@ export function ItemChart({
   const [points, setPoints] = useState<TimeseriesPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState<number>(0);
+  const pinnedRef = useRef<boolean>(true);
+  const preservedRangeRef = useRef<VisibleLogicalRange | null>(null);
+  const pinToLatestRef = useRef<(() => void) | null>(null);
+  const [pinned, setPinned] = useState<boolean>(true);
 
   const [showBand, setShowBand] = useState<boolean>(true);
   const [showSma, setShowSma] = useState<boolean>(true);
@@ -559,21 +573,32 @@ export function ItemChart({
     [timeframeId]
   );
 
-  // Fetch timeseries whenever itemId or timeframe changes
+  // Fetch timeseries whenever itemId or timeframe changes. On live refreshes
+  // (refreshTick) the existing candles stay on screen while new ones load.
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
     setHover(null);
+    // A timeframe or item change is a fresh view: pin to latest and drop any
+    // preserved zoom from the previous series.
+    pinnedRef.current = true;
+    preservedRangeRef.current = null;
+    setPinned(true);
 
     const url = `/api/market/${itemId}/timeseries?timestep=${activeTimeframe.granularity}&window=${activeTimeframe.windowParam}`;
-    fetch(url, { signal: controller.signal })
+    fetch(url, { signal: controller.signal, cache: 'no-store' })
       .then(async (res) => {
         const rawText = await res.text();
-        let json: { points?: TimeseriesPoint[]; error?: string } | null = null;
+        let json: { points?: TimeseriesPoint[]; history?: TimeseriesPoint[]; error?: string } | null =
+          null;
         if (rawText) {
           try {
-            json = JSON.parse(rawText) as { points?: TimeseriesPoint[]; error?: string };
+            json = JSON.parse(rawText) as {
+              points?: TimeseriesPoint[];
+              history?: TimeseriesPoint[];
+              error?: string;
+            };
           } catch {
             json = null;
           }
@@ -584,7 +609,8 @@ export function ItemChart({
         if (!json) {
           throw new Error(`Invalid server response (HTTP ${res.status})`);
         }
-        return json.points ?? [];
+        const history = Array.isArray(json.history) ? json.history : [];
+        return history.length > 0 ? history : json.points ?? [];
       })
       .then((data) => {
         setPoints(data);
@@ -597,7 +623,17 @@ export function ItemChart({
       });
 
     return () => controller.abort();
-  }, [itemId, activeTimeframe]);
+  }, [itemId, activeTimeframe, refreshTick]);
+
+  // Live refresh: append the newest candle without resetting the zoomed range.
+  useEffect(() => {
+    const ms = refreshDueSeconds(activeTimeframe.granularity) * 1000;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setRefreshTick((v) => v + 1);
+    }, ms);
+    return () => clearInterval(timer);
+  }, [activeTimeframe.granularity]);
 
   // Deduplicate, sort, and precompute SMA & lookup map
   const prepared = useMemo(() => {
@@ -833,6 +869,7 @@ export function ItemChart({
     if (!priceEl || loading || error || prepared.sorted.length === 0) {
       return;
     }
+    const lastBarIndex = prepared.sorted.length - 1;
 
     const theme = readChartThemeColors();
 
@@ -903,6 +940,8 @@ export function ItemChart({
         visible: !showVolume,
         timeVisible: activeTimeframe.showTimeOnAxis,
         secondsVisible: false,
+        fixLeftEdge: true,
+        fixRightEdge: true,
       },
       localization: {
         priceFormatter: formatChartPrice,
@@ -1034,7 +1073,26 @@ export function ItemChart({
       });
     }
 
-    priceChart.timeScale().fitContent();
+    const applyPinnedView = () => {
+      const ts = priceChart.timeScale();
+      const width = priceEl.clientWidth || 640;
+      const barSpacing = ts.options().barSpacing || 6;
+      ts.setVisibleLogicalRange(
+        pinnedLogicalRange(lastBarIndex, pinnedVisibleBars({ containerWidth: width, barSpacing }))
+      );
+    };
+
+    // Preserve the user's zoom/pan across live rebuilds. When they are scrolled
+    // back through history we restore the same relative window instead of
+    // snapping them to "now" every refresh.
+    const restoredRange = pinnedRef.current ? null : preservedRangeRef.current;
+    if (restoredRange) {
+      const span = Math.max(1, restoredRange.to - restoredRange.from);
+      const from = Math.max(0, lastBarIndex + 1 - span);
+      priceChart.timeScale().setVisibleLogicalRange({ from, to: from + span });
+    } else {
+      applyPinnedView();
+    }
 
     // 6. Optional Bottom Synced Buy/Sell Volume Pane
     let volumeChart: IChartApi | null = null;
@@ -1066,6 +1124,8 @@ export function ItemChart({
           visible: true,
           timeVisible: activeTimeframe.showTimeOnAxis,
           secondsVisible: false,
+          fixLeftEdge: true,
+          fixRightEdge: true,
         },
         localization: {
           priceFormatter: (val: number) => (val <= 0 ? '0' : formatCompactNumber(val)),
@@ -1117,28 +1177,49 @@ export function ItemChart({
       });
 
       dualVolumeSeries.setData(volData);
-      volumeChart.timeScale().fitContent();
     }
 
-    // 2-Way TimeScale Range Sync
+    // 2-Way TimeScale Range Sync + forward-overflow lock.
+    // Right edge is native-locked (fixRightEdge); any residual overscroll from
+    // kinetic/touch panning is clamped back so the newest candle stays visible.
     let syncingRange = false;
-    const syncRange = (source: IChartApi, target: IChartApi | null) => {
-      if (!target) return;
-      source.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+    const enforceRange = (source: IChartApi, target: IChartApi | null) => {
+      const onChange = (range: VisibleLogicalRange | null) => {
         if (syncingRange || !range) return;
         syncingRange = true;
         try {
-          target.timeScale().setVisibleLogicalRange(range);
+          const clamped = clampToLatest({ range, lastBarIndex });
+          if (clamped) {
+            source.timeScale().setVisibleLogicalRange(clamped);
+          }
+          const nextRange = clamped ?? range;
+          target?.timeScale().setVisibleLogicalRange(nextRange);
+          const nextPinned = isPinnedToLatest({ range: nextRange, lastBarIndex });
+          if (nextPinned) {
+            preservedRangeRef.current = null;
+          } else {
+            preservedRangeRef.current = nextRange;
+          }
+          if (nextPinned !== pinnedRef.current) {
+            pinnedRef.current = nextPinned;
+            setPinned(nextPinned);
+          }
         } finally {
           syncingRange = false;
         }
-      });
+      };
+      source.timeScale().subscribeVisibleLogicalRangeChange(onChange);
     };
 
-    if (volumeChart) {
-      syncRange(priceChart, volumeChart);
-      syncRange(volumeChart, priceChart);
-    }
+    enforceRange(priceChart, volumeChart);
+    if (volumeChart) enforceRange(volumeChart, priceChart);
+
+    pinToLatestRef.current = () => {
+      pinnedRef.current = true;
+      preservedRangeRef.current = null;
+      setPinned(true);
+      applyPinnedView();
+    };
 
     // Build hover HUD payload for any hovered timestamp
     const buildHoverState = (
@@ -1278,6 +1359,7 @@ export function ItemChart({
 
     return () => {
       observer.disconnect();
+      pinToLatestRef.current = null;
       priceChart.remove();
       priceChartRef.current = null;
       if (volumeChart) {
@@ -1339,6 +1421,22 @@ export function ItemChart({
               <span className="h-0.5 w-3 border-t border-dashed border-[var(--muted)]" />
               <span>SMA({activeTimeframe.smaPeriod})</span>
             </span>
+          )}
+          {pinned ? (
+            <span className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--green-border)] bg-[var(--green-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--green)]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--green)]" />
+              LIVE
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => pinToLatestRef.current?.()}
+              title="Jump to the newest candle and follow live prices"
+              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--accent-fg)] transition hover:opacity-90"
+            >
+              <ChevronRight className="h-3 w-3" />
+              LATEST
+            </button>
           )}
         </div>
 
