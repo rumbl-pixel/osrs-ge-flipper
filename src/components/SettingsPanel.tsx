@@ -380,11 +380,11 @@ export function SettingsPanel({
     <div className="space-y-4">
       {/* Header */}
       <section className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] px-5 py-4">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--accent-bg)] text-[var(--accent)]">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--accent-bg)] text-[var(--accent)]">
             <Palette className="h-5 w-5" />
           </span>
-          <div>
+          <div className="min-w-0">
             <h1 className="text-base font-semibold tracking-tight text-[var(--text)]">
               Appearance &amp; Theme Settings
             </h1>
@@ -398,7 +398,7 @@ export function SettingsPanel({
           type="button"
           onClick={handleReset}
           title="Restore default Clean Dark + 32px icons"
-          className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-1.5 text-xs font-medium text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-1.5 text-xs font-medium text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           <span>Reset Defaults</span>
@@ -407,14 +407,14 @@ export function SettingsPanel({
 
       {/* Aesthetic Mode Selector (Clean Default vs Bloomberg Terminal) */}
       <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-[var(--text)]">Aesthetic Mode</h2>
             <p className="text-xs text-[var(--muted)]">
               Switch between the Gielinor Gains-inspired Modern Clean layout (default) and the classic Bloomberg Terminal desk.
             </p>
           </div>
-          <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-fg)]">
+          <span className="shrink-0 whitespace-nowrap rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-fg)]">
             {prefs.mode === 'clean' ? 'Modern Clean' : 'Bloomberg Terminal'}
           </span>
         </div>
@@ -482,14 +482,14 @@ export function SettingsPanel({
 
       {/* Theme Picker */}
       <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-[var(--text)]">Color Theme</h2>
             <p className="text-xs text-[var(--muted)]">
               Clean Dark &amp; Light themes pair with Modern Clean; 7 terminal palettes pair with Bloomberg Terminal.
             </p>
           </div>
-          <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-fg)]">
+          <span className="shrink-0 whitespace-nowrap rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-fg)]">
             {THEMES.find((t) => t.id === prefs.theme)?.name}
           </span>
         </div>
@@ -666,7 +666,7 @@ export function SettingsPanel({
             </div>
 
             <div className="flex items-center justify-between gap-3 rounded-[var(--radius-btn)] border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5">
-              <div className="flex items-center gap-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <span
                   className="osrs-item-icon-frame flex shrink-0 items-center justify-center rounded-[var(--radius-btn)] border"
                   style={{
@@ -681,15 +681,15 @@ export function SettingsPanel({
                     className="osrs-item-icon object-contain"
                   />
                 </span>
-                <div>
+                <div className="min-w-0">
                   <div className="text-xs font-semibold text-[var(--text)]">Abyssal whip</div>
-                  <div className="font-mono text-[11px] text-[var(--muted)] tabular-nums">
+                  <div className="truncate font-mono text-[11px] text-[var(--muted)] tabular-nums">
                     Buy 1.50M · Sell 1.60M
                   </div>
                 </div>
               </div>
 
-              <div className="text-right font-mono tabular-nums">
+              <div className="shrink-0 text-right font-mono tabular-nums">
                 <div className="rounded-[var(--radius-btn)] border border-[var(--green-border)] bg-[var(--green-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--green)]">
                   +68.0k
                 </div>
@@ -703,9 +703,9 @@ export function SettingsPanel({
       {/* RuneLite Local Bridge Settings */}
       <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Plug className="h-4 w-4 text-[var(--accent)]" />
-            <div>
+          <div className="flex min-w-0 items-center gap-2">
+            <Plug className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+            <div className="min-w-0">
               <h2 className="text-sm font-semibold text-[var(--text)]">RuneLite Local Bridge</h2>
               <p className="text-xs text-[var(--muted)]">
                 Connects &ldquo;Send to RuneLite&rdquo; directly to your local GE Terminal plugin on{' '}
@@ -716,7 +716,7 @@ export function SettingsPanel({
 
           {bridgeHealth && (
             <span
-              className={`rounded-[var(--radius-btn)] border px-2.5 py-1 font-mono text-[11px] font-semibold ${
+              className={`shrink-0 rounded-[var(--radius-btn)] border px-2.5 py-1 font-mono text-[11px] font-semibold ${
                 bridgeHealth.ok
                   ? 'border-[var(--green-border)] bg-[var(--green-bg)] text-[var(--green)]'
                   : 'border-[var(--red-border)] bg-[var(--red-bg)] text-[var(--red)]'
@@ -772,13 +772,13 @@ export function SettingsPanel({
                 onChange={(e) => handleTokenChange(e.target.value)}
                 placeholder="Leave blank if no token is set in RuneLite"
                 autoComplete="off"
-                className="w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 font-mono text-xs text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:outline-none"
+                className="min-w-0 w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 font-mono text-xs text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowToken((v) => !v)}
                 aria-label={showToken ? 'Hide bridge token' : 'Show bridge token'}
-                className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2 text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                className="shrink-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2 text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
               >
                 {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -838,9 +838,9 @@ export function SettingsPanel({
       {/* Flipping Utilities Auto-Sync */}
       <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <RefreshCw className="h-4 w-4 text-[var(--accent)]" />
-            <div>
+          <div className="flex min-w-0 items-center gap-2">
+            <RefreshCw className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+            <div className="min-w-0">
               <h2 className="text-sm font-semibold text-[var(--text)]">
                 Flipping Utilities Auto-Sync
               </h2>
@@ -852,8 +852,8 @@ export function SettingsPanel({
           </div>
 
           {!isLocked && (
-            <div className="flex items-center gap-2.5">
-              <span className="font-mono text-[11px] font-semibold text-[var(--muted)]">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center font-mono text-[11px] font-semibold text-[var(--muted)]">
                 {fuAutoSync ? 'ON' : 'OFF'}
               </span>
               <button
@@ -895,11 +895,11 @@ export function SettingsPanel({
         ) : (
           <div className="space-y-2.5">
             <div>
-              <div className="mb-1 flex items-center justify-between">
-                <span className="block font-mono text-[11px] font-medium text-[var(--muted)] uppercase">
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <span className="block min-w-0 font-mono text-[11px] font-medium text-[var(--muted)] uppercase">
                   Synced Runescape Accounts
                 </span>
-                <span className="font-mono text-[10px] text-[var(--dim)] tabular-nums">
+                <span className="shrink-0 font-mono text-[10px] text-[var(--dim)] tabular-nums">
                   {fuAccounts.length} / {MAX_SYNC_ACCOUNTS}
                 </span>
               </div>
@@ -1014,8 +1014,8 @@ export function SettingsPanel({
       {/* RuneLite Exchange Logger watcher */}
       <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
         <div className="mb-3 flex items-center gap-2">
-          <FileText className="h-4 w-4 text-[var(--accent)]" />
-          <div>
+          <FileText className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-[var(--text)]">
               RuneLite Exchange Logger (Recommended)
             </h2>
@@ -1072,8 +1072,8 @@ export function SettingsPanel({
       {/* Flipbot Custom Gem Persona & Public Gem Feed */}
       <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
         <div className="mb-3 flex items-center gap-2">
-          <Bot className="h-4 w-4 text-[var(--accent)]" />
-          <div>
+          <Bot className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-[var(--text)]">
               Flipbot Custom Gem Persona &amp; Public Gem Feed
             </h2>
@@ -1100,14 +1100,14 @@ export function SettingsPanel({
           </div>
         ) : (
           <div className="mb-4 space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="flipbot-gem-persona"
-                className="font-mono text-[11px] font-medium text-[var(--muted)] uppercase"
+                className="min-w-0 font-mono text-[11px] font-medium text-[var(--muted)] uppercase"
               >
                 Flipbot Custom Gem Instructions (Optional)
               </label>
-              <span className="font-mono text-[10px] text-[var(--dim)] tabular-nums">
+              <span className="shrink-0 font-mono text-[10px] text-[var(--dim)] tabular-nums">
                 {flipbotSystemPrompt.length} / {MAX_GEM_PROMPT_CHARS}
               </span>
             </div>
@@ -1215,7 +1215,7 @@ export function SettingsPanel({
 
       {!isLocked && (
         <section className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] px-5 py-4">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-[var(--text)]">Session</h2>
             <p className="mt-0.5 text-xs text-[var(--muted)]">
               End this browser session. You will need to sign in again with Discord or your

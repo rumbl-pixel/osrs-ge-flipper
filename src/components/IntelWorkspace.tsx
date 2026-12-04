@@ -337,11 +337,11 @@ export function IntelWorkspace({
     <div className="space-y-3">
       {/* Unified header */}
       <section className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]">
             <Bot className="h-4 w-4" />
           </span>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-mono text-xs font-bold tracking-wider text-[var(--text)] uppercase">
               Flipbot Intel
             </h2>
@@ -351,7 +351,7 @@ export function IntelWorkspace({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-0.5 font-mono text-[11px]">
+        <div className="flex shrink-0 items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-0.5 font-mono text-[11px]">
           <button
             type="button"
             onClick={() => setMode('plan')}
@@ -613,22 +613,22 @@ export function IntelWorkspace({
                   <button
                     type="button"
                     onClick={() => setShowSkipped((v) => !v)}
-                    className="flex w-full items-center justify-between bg-[var(--subtle)] px-3 py-2 text-left"
+                    className="flex w-full items-center justify-between gap-2 bg-[var(--subtle)] px-3 py-2 text-left"
                   >
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider text-[var(--accent)] uppercase">
-                      {showSkipped ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                    <span className="min-w-0 inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider text-[var(--accent)] uppercase">
+                      {showSkipped ? <ChevronUp className="h-3.5 w-3.5 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 shrink-0" />}
                       Gated out ({plan.skipped.length})
                     </span>
-                    <span className="font-mono text-[10px] text-[var(--muted)]">
+                    <span className="shrink-0 text-right font-mono text-[10px] text-[var(--muted)]">
                       Why items did not qualify
                     </span>
                   </button>
                   {showSkipped && (
                     <div className="divide-y divide-[var(--border-subtle)]">
                       {plan.skipped.map((s) => (
-                        <div key={s.itemId} className="flex items-center justify-between px-3 py-1.5 text-[11px]">
-                          <span className="text-[var(--text)]">{s.item}</span>
-                          <span className="font-mono text-[var(--muted)]">{s.reason}</span>
+                        <div key={s.itemId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-1.5 text-[11px]">
+                          <span className="min-w-0 break-words text-[var(--text)]">{s.item}</span>
+                          <span className="shrink-0 font-mono text-right text-[var(--muted)]">{s.reason}</span>
                         </div>
                       ))}
                     </div>
@@ -669,7 +669,7 @@ function PlanSummaryStrip({ plan }: { plan: PlanResponse }) {
     },
   ];
   return (
-    <section className="grid grid-cols-2 gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-2.5 sm:grid-cols-3 lg:grid-cols-6">
+    <section className="grid grid-cols-2 gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-2.5 sm:grid-cols-3 xl:grid-cols-6">
       {kpis.map((k) => (
         <div key={k.label} className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-2">
           <div className="font-mono text-[10px] text-[var(--muted)]">{k.label}</div>
@@ -698,11 +698,11 @@ function PlanOrdersTable({
 }) {
   return (
     <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
-      <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-2">
         <span className="font-mono text-[11px] font-bold tracking-wider text-[var(--text)] uppercase">
           Recommended Buy Orders ({recommendations.length})
         </span>
-        <span className="font-mono text-[10px] text-[var(--muted)]">
+        <span className="min-w-0 font-mono text-[10px] text-[var(--muted)]">
           Click price, qty or target to copy · tile opens the chart
         </span>
       </div>
@@ -855,11 +855,11 @@ function TriageSection({
 
       {triage.offerActions.length > 0 && (
         <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
-          <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-2">
             <span className="font-mono text-[11px] font-bold tracking-wider text-[var(--text)] uppercase">
               Open Offer Actions ({triage.offerActions.length})
             </span>
-            <span className="font-mono text-[10px] text-[var(--muted)]">Local RuneLite snapshot</span>
+            <span className="min-w-0 text-right font-mono text-[10px] text-[var(--muted)]">Local RuneLite snapshot</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
@@ -921,12 +921,12 @@ function TriageSection({
       )}
 
       <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
-        <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-2">
           <span className="font-mono text-[11px] font-bold tracking-wider text-[var(--text)] uppercase">
             Local-holder Orders ({orders.length})
           </span>
-          <span className="font-mono text-[10px] text-[var(--muted)]">
-            Sizing & economics re-derived by the TS engine
+          <span className="min-w-0 text-right font-mono text-[10px] text-[var(--muted)]">
+            Sizing &amp; economics re-derived by the TS engine
           </span>
         </div>
         {orders.length === 0 ? (
@@ -1120,18 +1120,18 @@ function AdvisorChat({
   return (
     <section className="flex h-[calc(100vh-13rem)] min-h-[420px] flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)]">
             <Bot className="h-4 w-4" />
           </span>
-          <div>
+          <div className="min-w-0">
             <div className="font-mono text-xs font-bold tracking-wider text-[var(--text)] uppercase">Flipbot Advisor</div>
             <div className="text-[10px] text-[var(--muted)]">
               Grounded in live prices, exact tax and {plan ? 'your current plan' : 'your ledger'}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={onOpenSettings}

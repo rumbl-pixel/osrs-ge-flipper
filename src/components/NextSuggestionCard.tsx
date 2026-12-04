@@ -509,7 +509,7 @@ export function NextSuggestionCard({
       ) : (
         <div className="p-3">
           {/* Main Row */}
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-col gap-3 xl:flex-row xl:flex-wrap xl:items-center xl:justify-between">
             {/* Item identity */}
             <button
               type="button"

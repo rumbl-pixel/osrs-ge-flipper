@@ -349,7 +349,7 @@ export function MyFlipsView({
     <div className="space-y-3">
       {/* Top Bar: Title + Timeframe Pills + Account Switcher + Quick Actions */}
       <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--gold-bg)] text-[var(--gold)]">
               <Briefcase className="h-3.5 w-3.5" />
@@ -396,7 +396,7 @@ export function MyFlipsView({
             value={activeAccount}
             onChange={(e) => handleAccountChange(e.target.value)}
             aria-label="Filter by OSRS account"
-            className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-xs font-bold text-[var(--text)] focus:border-[var(--gold)] focus:outline-none"
+            className="max-w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-xs font-bold text-[var(--text)] focus:border-[var(--gold)] focus:outline-none"
           >
             <option value="all">
               {totalSummary && totalSummary.matchedFlipsCount > 0
@@ -539,7 +539,7 @@ export function MyFlipsView({
 
       {/* 5 KPI Cards Row: INVESTED, PROFIT, TAX PAID, HIT RATE, ROI */}
       <section aria-label="Portfolio summary metrics">
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
           {/* 1. INVESTED */}
           <div className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] px-3.5 py-3">
             <div className="font-mono text-[10px] font-bold tracking-wider text-[var(--dim)] uppercase">
@@ -700,14 +700,14 @@ export function MyFlipsView({
           {/* Per-Account Breakdown (2+ Accounts) */}
           {totalSummary && accountSummaries.length >= 2 && (
             <section className="glass-card overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)]">
-              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
-                <h2 className="text-[11px] font-bold tracking-wider text-[var(--gold)] uppercase">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
+                <h2 className="min-w-0 text-[11px] font-bold tracking-wider text-[var(--gold)] uppercase">
                   ACCOUNTS ({accountSummaries.length})
                 </h2>
                 <button
                   type="button"
                   onClick={() => handleAccountChange('all')}
-                  className={`rounded-[var(--radius-btn)] border px-2 py-0.5 text-[10px] font-bold uppercase transition ${
+                  className={`shrink-0 rounded-[var(--radius-btn)] border px-2 py-0.5 text-[10px] font-bold uppercase transition ${
                     !isFiltered
                       ? 'border-[var(--gold)] bg-[var(--gold-bg)] text-[var(--gold)]'
                       : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--gold)] hover:text-[var(--text)]'

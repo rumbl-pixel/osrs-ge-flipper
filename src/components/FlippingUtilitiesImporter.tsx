@@ -110,7 +110,7 @@ export function FlippingUtilitiesImporter({
 
         <p className="mt-3 text-xs text-[var(--muted)]">
           On Windows, look in{' '}
-          <code className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[var(--text)]">
+          <code className="mt-1 block break-all rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[var(--text)]">
             %USERPROFILE%\.runelite\plugin-data\flipping-utilities\&lt;AccountName&gt;.json
           </code>{' '}
           (skip <code className="text-[var(--text)]">accountwide.json</code> and{' '}

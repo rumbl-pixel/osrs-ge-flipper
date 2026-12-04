@@ -423,7 +423,7 @@ export function LiveDeskPanel({
       </section>
 
       {/* Right: Order Ticket */}
-      <section className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] backdrop-blur-md lg:col-span-5">
+      <section className="flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] backdrop-blur-md lg:col-span-5">
         <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-1.5">
           <h2 className="text-xs font-bold tracking-wider text-[var(--accent)] uppercase">
             ORDER TICKET
@@ -435,9 +435,9 @@ export function LiveDeskPanel({
             {/* Big Obvious Target Buy / Target Sell Pills with Steppers */}
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded-[var(--radius-btn)] border border-[var(--buy-border)] bg-[var(--buy-bg)] p-2.5">
-                <div className="flex items-center justify-between text-[10px] font-bold tracking-wider text-[var(--buy-fg)] uppercase">
-                  <span>TARGET BUY</span>
-                  <span className="font-mono opacity-80">INSTA-SELL</span>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-bold tracking-wider text-[var(--buy-fg)] uppercase">
+                  <span className="shrink-0">TARGET BUY</span>
+                  <span className="shrink-0 font-mono opacity-80">INSTA-SELL</span>
                 </div>
                 <div className="mt-1.5 flex items-center justify-between gap-1">
                   <button
@@ -452,7 +452,7 @@ export function LiveDeskPanel({
                   >
                     −
                   </button>
-                  <span className="truncate font-mono text-sm font-extrabold text-[var(--text)] tabular-nums">
+                  <span className="min-w-0 flex-1 truncate text-center font-mono text-sm font-extrabold text-[var(--text)] tabular-nums">
                     {formatGp(Math.max(0, Math.round(Number(buyInput) || item.buyPrice)))}
                   </span>
                   <button
@@ -471,9 +471,9 @@ export function LiveDeskPanel({
               </div>
 
               <div className="rounded-[var(--radius-btn)] border border-[var(--sell-border)] bg-[var(--sell-bg)] p-2.5">
-                <div className="flex items-center justify-between text-[10px] font-bold tracking-wider text-[var(--sell-fg)] uppercase">
-                  <span>TARGET SELL</span>
-                  <span className="font-mono opacity-80">INSTA-BUY</span>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-bold tracking-wider text-[var(--sell-fg)] uppercase">
+                  <span className="shrink-0">TARGET SELL</span>
+                  <span className="shrink-0 font-mono opacity-80">INSTA-BUY</span>
                 </div>
                 <div className="mt-1.5 flex items-center justify-between gap-1">
                   <button
@@ -488,7 +488,7 @@ export function LiveDeskPanel({
                   >
                     −
                   </button>
-                  <span className="truncate font-mono text-sm font-extrabold text-[var(--text)] tabular-nums">
+                  <span className="min-w-0 flex-1 truncate text-center font-mono text-sm font-extrabold text-[var(--text)] tabular-nums">
                     {formatGp(Math.max(0, Math.round(Number(sellInput) || item.sellPrice)))}
                   </span>
                   <button
@@ -570,7 +570,7 @@ export function LiveDeskPanel({
                       >
                         {b.label}
                       </span>
-                      <span className="leading-snug text-[var(--muted)]">{b.reason}</span>
+                      <span className="min-w-0 leading-snug break-words text-[var(--muted)]">{b.reason}</span>
                     </div>
                   ))}
                 </div>
@@ -593,7 +593,7 @@ export function LiveDeskPanel({
 
             {/* Editable Inputs */}
             <div className="grid grid-cols-3 gap-2">
-              <label className="block text-[10px] text-[var(--muted)]">
+              <label className="block min-w-0 text-[10px] text-[var(--muted)]">
                 BUY
                 <FormattedNumberInput
                   value={buyInput}
@@ -603,7 +603,7 @@ export function LiveDeskPanel({
                 />
               </label>
 
-              <label className="block text-[10px] text-[var(--muted)]">
+              <label className="block min-w-0 text-[10px] text-[var(--muted)]">
                 SELL
                 <FormattedNumberInput
                   value={sellInput}
@@ -613,7 +613,7 @@ export function LiveDeskPanel({
                 />
               </label>
 
-              <label className="block text-[10px] text-[var(--muted)]">
+              <label className="block min-w-0 text-[10px] text-[var(--muted)]">
                 QTY
                 <FormattedNumberInput
                   value={qtyInput}
@@ -626,10 +626,10 @@ export function LiveDeskPanel({
 
             {/* 4-Card Output Grid */}
             <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
+              <div className="min-w-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
                 <div className="text-[10px] text-[var(--muted)]">PROFIT</div>
                 <div
-                  className={`mt-1 text-sm font-bold tabular-nums ${
+                  className={`mt-1 text-sm font-bold break-words tabular-nums ${
                     ticket
                       ? ticket.netProfit >= 0
                         ? 'text-[var(--green)]'
@@ -641,10 +641,10 @@ export function LiveDeskPanel({
                 </div>
               </div>
 
-              <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
+              <div className="min-w-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
                 <div className="text-[10px] text-[var(--muted)]">ROI %</div>
                 <div
-                  className={`mt-1 text-sm font-bold tabular-nums ${
+                  className={`mt-1 text-sm font-bold break-words tabular-nums ${
                     ticket
                       ? ticket.roiPct >= 0
                         ? 'text-[var(--green)]'
@@ -656,18 +656,18 @@ export function LiveDeskPanel({
                 </div>
               </div>
 
-              <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
+              <div className="min-w-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
                 <div className="text-[10px] text-[var(--muted)]">
                   TAX {ticket ? `(${ticket.taxTag})` : ''}
                 </div>
-                <div className="mt-1 text-sm font-bold text-[var(--accent)] tabular-nums">
+                <div className="mt-1 text-sm font-bold break-words text-[var(--accent)] tabular-nums">
                   {ticket ? `-${formatGp(ticket.taxRes.taxTotal)}` : '--'}
                 </div>
               </div>
 
-              <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
+              <div className="min-w-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
                 <div className="text-[10px] text-[var(--muted)]">BREAK-EVEN</div>
-                <div className="mt-1 text-sm font-bold text-[var(--text)] tabular-nums">
+                <div className="mt-1 text-sm font-bold break-words text-[var(--text)] tabular-nums">
                   {ticket ? `${ticket.breakEven.toLocaleString('en-US')} gp` : '--'}
                 </div>
               </div>
@@ -680,10 +680,10 @@ export function LiveDeskPanel({
               <button
                 type="button"
                 onClick={() => copyValue('buy', String(parsedBuy > 0 ? parsedBuy : item.buyPrice))}
-                className="flex items-center justify-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--green)] bg-[var(--green-bg)] px-2.5 py-1.5 font-bold text-[var(--green)] transition hover:brightness-110"
+                className="flex min-w-0 items-center justify-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--green)] bg-[var(--green-bg)] px-2.5 py-1.5 font-bold text-[var(--green)] transition hover:brightness-110"
               >
-                {copiedKey === 'buy' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>
+                {copiedKey === 'buy' ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
+                <span className="truncate">
                   {copiedKey === 'buy' ? 'COPIED' : `COPY BUY ${formatGp(parsedBuy > 0 ? parsedBuy : item.buyPrice)}`}
                 </span>
               </button>
@@ -693,10 +693,10 @@ export function LiveDeskPanel({
                 onClick={() =>
                   copyValue('sell', String(parsedSell > 0 ? parsedSell : item.sellPrice))
                 }
-                className="flex items-center justify-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1.5 font-bold text-[var(--text)] transition hover:border-[var(--accent)]"
+                className="flex min-w-0 items-center justify-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1.5 font-bold text-[var(--text)] transition hover:border-[var(--accent)]"
               >
-                {copiedKey === 'sell' ? <Check className="h-3.5 w-3.5 text-[var(--green)]" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>
+                {copiedKey === 'sell' ? <Check className="h-3.5 w-3.5 shrink-0 text-[var(--green)]" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
+                <span className="truncate">
                   {copiedKey === 'sell'
                     ? 'COPIED'
                     : `COPY SELL ${formatGp(parsedSell > 0 ? parsedSell : item.sellPrice)}`}

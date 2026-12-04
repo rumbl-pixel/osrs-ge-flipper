@@ -199,11 +199,11 @@ export function PriceAlertsPanel({
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] text-[var(--accent)]">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] text-[var(--accent)]">
             <BellRing className="h-5 w-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-base font-semibold text-[var(--text)]">
               Price Alerts &amp; Personal Gear Ignore List
             </h2>
@@ -213,7 +213,7 @@ export function PriceAlertsPanel({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs">
           <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 font-mono text-[var(--text)]">
             {activeCount} active
           </span>
@@ -228,11 +228,11 @@ export function PriceAlertsPanel({
 
       {statusMessage && (
         <div className="flex items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-3 py-2 text-xs text-[var(--text)]">
-          <span>{statusMessage}</span>
+          <span className="min-w-0 break-words">{statusMessage}</span>
           <button
             type="button"
             onClick={() => setStatusMessage(null)}
-            className="text-[var(--muted)] hover:text-[var(--text)]"
+            className="shrink-0 text-[var(--muted)] hover:text-[var(--text)]"
             aria-label="Dismiss status message"
           >
             <X className="h-3.5 w-3.5" />
@@ -434,9 +434,9 @@ export function PriceAlertsPanel({
                   key={alert.id}
                   className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs"
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
                     <OsrsItemIcon icon={live?.icon} name={alert.itemName} size={20} framed />
-                    <div>
+                    <div className="min-w-0">
                       <button
                         type="button"
                         onClick={() => onSelectItemId(alert.itemId)}
@@ -444,7 +444,7 @@ export function PriceAlertsPanel({
                       >
                         {alert.itemName}
                       </button>
-                      <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-[var(--muted)]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--muted)]">
                         <span
                           className={
                             alert.direction === 'BELOW'
@@ -466,7 +466,7 @@ export function PriceAlertsPanel({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     {isTriggered ? (
                       <>
                         <span className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">
@@ -557,7 +557,7 @@ export function PriceAlertsPanel({
             {ignoredItems.map(({ id, item }) => (
               <div
                 key={id}
-                className="inline-flex items-center gap-2 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 text-xs"
+                className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 text-xs"
               >
                 <OsrsItemIcon
                   icon={item?.icon}
@@ -567,14 +567,14 @@ export function PriceAlertsPanel({
                 <button
                   type="button"
                   onClick={() => onSelectItemId(id)}
-                  className="text-[var(--text)] hover:text-[var(--accent)] hover:underline"
+                  className="min-w-0 truncate text-left text-[var(--text)] hover:text-[var(--accent)] hover:underline"
                 >
                   {item ? item.name : `Item #${id}`}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleRemoveIgnoredItem(id)}
-                  className="text-[var(--muted)] hover:text-rose-400"
+                  className="shrink-0 text-[var(--muted)] hover:text-rose-400"
                   aria-label={`Remove ${item ? item.name : `item ${id}`} from ignore list`}
                 >
                   <X className="h-3.5 w-3.5" />

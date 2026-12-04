@@ -1560,6 +1560,22 @@ export function MarketTerminal() {
                   <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
                 </button>
 
+                {preset !== 'all' && preset !== 'watchlist' && (
+                  <button
+                    type="button"
+                    onClick={() => setEditFilterOpen(true)}
+                    title={`Adjust "${activeScreenerDef?.label ?? preset}" screener thresholds`}
+                    className={`inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                      activeOverrideCount > 0
+                        ? 'border-[var(--accent)] bg-[var(--subtle)] text-[var(--text)]'
+                        : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--muted)] hover:border-[var(--accent)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Edit{activeOverrideCount > 0 ? ` (${activeOverrideCount})` : ''}</span>
+                  </button>
+                )}
+
                 <select
                   value={filters.sortBy}
                   onChange={(e) =>
@@ -2376,6 +2392,22 @@ export function MarketTerminal() {
                       <SlidersHorizontal className="h-3.5 w-3.5" />
                       <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
                     </button>
+
+                    {preset !== 'all' && preset !== 'watchlist' && (
+                      <button
+                        type="button"
+                        onClick={() => setEditFilterOpen(true)}
+                        title={`Adjust the thresholds of the "${activeScreenerDef?.label ?? preset}" screener`}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 font-medium transition ${
+                          activeOverrideCount > 0
+                            ? 'border-[var(--accent-fg)] bg-[var(--accent-bg)] text-[var(--text)]'
+                            : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent-fg)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        <span>Edit filter{activeOverrideCount > 0 ? ` (${activeOverrideCount})` : ''}</span>
+                      </button>
+                    )}
 
                     <select
                       value={filters.sortBy}

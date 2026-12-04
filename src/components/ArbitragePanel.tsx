@@ -207,9 +207,9 @@ export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitrageP
       {/* Header & Controls */}
       <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-[var(--gold)]" />
-            <div>
+          <div className="flex min-w-0 items-center gap-2">
+            <Sparkles className="h-4 w-4 shrink-0 text-[var(--gold)]" />
+            <div className="min-w-0">
               <h2 className="text-sm font-bold tracking-wide text-[var(--accent)] uppercase">
                 Conversion Desk
               </h2>
@@ -219,7 +219,7 @@ export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitrageP
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs tabular-nums">
+          <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
             {hiddenByIgnoreCount > 0 && (
               <span className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2 py-1 text-[11px] text-[var(--muted)]">
                 {hiddenByIgnoreCount} ignored
@@ -263,7 +263,7 @@ export function ArbitragePanel({ items, ignoredIds, onSelectItemId }: ArbitrageP
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter sets, potions, items..."
-                className="w-52 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] py-1 pr-2.5 pl-8 text-xs text-[var(--accent)] placeholder:text-[var(--dim)] focus:border-[var(--gold)] focus:outline-none"
+                className="w-52 max-w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] py-1 pr-2.5 pl-8 text-xs text-[var(--accent)] placeholder:text-[var(--dim)] focus:border-[var(--gold)] focus:outline-none"
               />
             </label>
 

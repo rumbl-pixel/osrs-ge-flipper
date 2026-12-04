@@ -366,7 +366,7 @@ export function PortfolioOverview({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
               {/* Area / Bar Mode Toggle */}
               <div
                 role="group"
@@ -673,14 +673,14 @@ export function PortfolioOverview({
 
         {/* Spend by Category Card (1/3 width on desktop) */}
         <section className="glass-card flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] lg:col-span-4">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2">
               <PieChart className="h-4 w-4 text-[var(--gold)]" />
               <h2 className="text-xs font-bold tracking-wider text-[var(--text)] uppercase">
                 Spend by Category
               </h2>
             </div>
-            <span className="font-mono text-[10px] font-bold text-[var(--dim)] uppercase tabular-nums">
+            <span className="shrink-0 font-mono text-[10px] font-bold text-[var(--dim)] uppercase tabular-nums">
               {spendSummary.slices.length}{' '}
               {spendSummary.slices.length === 1 ? 'group' : 'groups'}
             </span>
@@ -794,14 +794,14 @@ export function PortfolioOverview({
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {/* Card 1: Trading Activity (13-Week Heatmap) */}
         <section className="glass-card flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)]">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2">
               <Activity className="h-4 w-4 text-[var(--green)]" />
               <h2 className="text-xs font-bold tracking-wider text-[var(--text)] uppercase">
                 Trading Activity
               </h2>
             </div>
-            <span className="font-mono text-[10px] font-bold text-[var(--dim)] uppercase">
+            <span className="shrink-0 font-mono text-[10px] font-bold text-[var(--dim)] uppercase">
               Last 13 weeks
             </span>
           </div>
@@ -936,14 +936,14 @@ export function PortfolioOverview({
 
         {/* Card 2: Top Items by Profit (Top 6) */}
         <section className="glass-card flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)]">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2">
               <Flame className="h-4 w-4 text-[var(--gold)]" />
               <h2 className="text-xs font-bold tracking-wider text-[var(--text)] uppercase">
                 Top Items by Profit
               </h2>
             </div>
-            <span className="font-mono text-[10px] font-bold text-[var(--dim)] uppercase">
+            <span className="shrink-0 font-mono text-[10px] font-bold text-[var(--dim)] uppercase">
               Top 6
             </span>
           </div>
@@ -1007,8 +1007,8 @@ export function PortfolioOverview({
 
         {/* Card 3: Recent Flips (Newest-first 6) */}
         <section className="glass-card flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] md:col-span-2 xl:col-span-1">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2">
               <Clock className="h-4 w-4 text-[var(--accent)]" />
               <h2 className="text-xs font-bold tracking-wider text-[var(--text)] uppercase">
                 Recent Flips

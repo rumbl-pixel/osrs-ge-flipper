@@ -151,16 +151,16 @@ export function ChatMessageRow({
         </span>
       )}
 
-      <div className={`max-w-[85%] space-y-2 sm:max-w-[78%] ${isUser ? 'items-end' : 'items-start'}`}>
+      <div className={`max-w-[85%] min-w-0 space-y-2 sm:max-w-[78%] ${isUser ? 'items-end' : 'items-start'}`}>
         <div
-          className={`rounded-[var(--radius-card)] border px-3.5 py-2.5 text-xs ${
+          className={`min-w-0 rounded-[var(--radius-card)] border px-3.5 py-2.5 text-xs break-words [overflow-wrap:anywhere] ${
             isUser
               ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--text)]'
               : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)]'
           }`}
         >
           {isUser ? (
-            <p className="whitespace-pre-wrap leading-relaxed">{message.content}</p>
+            <p className="whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]">{message.content}</p>
           ) : (
             <div className="space-y-1">{renderFormattedContent(message.content)}</div>
           )}

@@ -1407,7 +1407,7 @@ export function ItemChart({
       {/* Top Toolbar: Legend, Overlay Toggles, Timeframe Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
         {/* Series Legend */}
-        <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-bold tracking-wide text-[var(--muted)]">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-[10px] font-bold tracking-wide text-[var(--muted)]">
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-[1px] bg-[var(--sell-line)]" />
             <span className="text-[var(--accent)]">INSTA-BUY</span>
@@ -1441,9 +1441,9 @@ export function ItemChart({
         </div>
 
         {/* Right Controls: Overlay Toggles + Timeframe Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5">
           {/* Overlay Toggles */}
-          <div className="inline-flex flex-wrap items-center gap-0.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-0.5">
+          <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-0.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-0.5">
             {(
               [
                 {
@@ -1522,7 +1522,7 @@ export function ItemChart({
           </div>
 
           {/* Timeframe Selector (Window + Candle Granularity) */}
-          <div className="inline-flex flex-wrap items-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-0.5">
+          <div className="inline-flex min-w-0 max-w-full flex-wrap items-center rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-0.5">
             {TIMEFRAMES.map((tf) => {
               const isActive = timeframeId === tf.id;
               const tfTip = `Show ${tf.label} price & volume history using ${tf.granularity} OSRS Wiki candles.`;
@@ -1880,9 +1880,9 @@ export function ItemChart({
 
         return (
           <div className="border-t border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5">
-            <div className="mb-1 flex items-center justify-between text-[9px] font-bold tracking-wider uppercase tabular-nums">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[9px] font-bold tracking-wider uppercase tabular-nums">
               <span className="text-[var(--muted)]">POST-TAX NET MARGIN HISTORY</span>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <span className="text-[var(--dim)]">
                   AVG{' '}
                   <strong className={isPos ? 'text-[var(--green)]' : 'text-[var(--red)]'}>

@@ -56,7 +56,18 @@ export function ItemDetailDrawer({
   onClose,
 }: ItemDetailDrawerProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [chartHeight, setChartHeight] = useState(460);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const updateChartHeight = () => {
+      if (typeof window === 'undefined') return;
+      setChartHeight(Math.min(460, Math.max(300, Math.round(window.innerHeight * 0.6))));
+    };
+    updateChartHeight();
+    window.addEventListener('resize', updateChartHeight);
+    return () => window.removeEventListener('resize', updateChartHeight);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -225,7 +236,7 @@ export function ItemDetailDrawer({
           <button
             type="button"
             onClick={() => copyValue('buy', String(item.buyPrice))}
-            className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5 text-left hover:border-[var(--green)]"
+            className="min-w-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5 text-left hover:border-[var(--green)]"
           >
             <div className="flex items-center justify-between text-[10px] text-[var(--muted)]">
               <span>INSTA-SELL (BUY)</span>
@@ -235,7 +246,7 @@ export function ItemDetailDrawer({
                 <Copy className="h-3 w-3 text-[var(--dim)]" />
               )}
             </div>
-            <div className="mt-1 text-sm font-bold text-[var(--green)] tabular-nums">
+            <div className="mt-1 text-sm font-bold break-words text-[var(--green)] tabular-nums">
               {formatGp(item.buyPrice)}
             </div>
             <div className="mt-0.5 text-[10px] text-[var(--dim)] tabular-nums">
@@ -246,7 +257,7 @@ export function ItemDetailDrawer({
           <button
             type="button"
             onClick={() => copyValue('sell', String(item.sellPrice))}
-            className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5 text-left hover:border-[var(--accent)]"
+            className="min-w-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5 text-left hover:border-[var(--accent)]"
           >
             <div className="flex items-center justify-between text-[10px] text-[var(--muted)]">
               <span>INSTA-BUY (SELL)</span>
@@ -256,7 +267,7 @@ export function ItemDetailDrawer({
                 <Copy className="h-3 w-3 text-[var(--dim)]" />
               )}
             </div>
-            <div className="mt-1 text-sm font-bold text-[var(--text)] tabular-nums">
+            <div className="mt-1 text-sm font-bold break-words text-[var(--text)] tabular-nums">
               {formatGp(item.sellPrice)}
             </div>
             <div className="mt-0.5 text-[10px] text-[var(--dim)] tabular-nums">
@@ -264,10 +275,10 @@ export function ItemDetailDrawer({
             </div>
           </button>
 
-          <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5">
+          <div className="min-w-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5">
             <div className="text-[10px] text-[var(--muted)]">MARGIN &amp; ROI</div>
             <div
-              className={`mt-1 text-sm font-bold tabular-nums ${
+              className={`mt-1 text-sm font-bold break-words tabular-nums ${
                 exactTax.netMargin > 0
                   ? 'text-[var(--green)]'
                   : exactTax.netMargin < 0
@@ -283,9 +294,9 @@ export function ItemDetailDrawer({
             <div className="mt-0.5 text-[10px] text-[var(--dim)]">{exactTax.label}</div>
           </div>
 
-          <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5">
+          <div className="min-w-0 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] p-2.5">
             <div className="text-[10px] text-[var(--muted)]">4H MAX PROFIT</div>
-            <div className="mt-1 text-sm font-bold text-[var(--accent)] tabular-nums">
+            <div className="mt-1 text-sm font-bold break-words text-[var(--accent)] tabular-nums">
               {formatGp(potential4h)}
             </div>
             <div className="mt-0.5 text-[10px] text-[var(--dim)]">
@@ -295,11 +306,11 @@ export function ItemDetailDrawer({
         </div>
 
         {/* Full-Height Interactive Dual-Pane Chart */}
-        <div className="mt-3">
+        <div className="mt-3 min-w-0">
           <ItemChart
             itemId={item.id}
             itemName={item.name}
-            height={460}
+            height={chartHeight}
             compact={false}
             buyLimit={item.buyLimit}
             activeBuyPrice={item.buyPrice}
