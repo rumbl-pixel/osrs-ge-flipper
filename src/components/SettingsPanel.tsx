@@ -8,16 +8,20 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   Layers,
   Lock,
+  LogOut,
   Maximize2,
   Monitor,
   Palette,
   Plug,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   checkRuneLiteBridgeHealth,
@@ -29,11 +33,19 @@ import {
   type RuneLiteBridgeHealth,
 } from '@/lib/runelite-bridge';
 import {
+  addAllowedAccount,
+  MAX_SYNC_ACCOUNTS,
+  MAX_SYNC_ACCOUNT_LEN,
+  normalizeAllowedAccounts,
+  removeAllowedAccount,
+} from '@/lib/sync-settings';
+import {
   applyUiPreferences,
   BLOOMBERG_THEMES,
   CLEAN_THEMES,
   DEFAULT_UI_PREFERENCES,
   loadUiPreferences,
+  sameUiPreferences,
   saveUiPreferences,
   THEME_CHANGE_EVENT,
   THEMES,
@@ -86,6 +98,7 @@ export function SettingsPanel({
   authRequired = false,
 }: SettingsPanelProps) {
   const [prefs, setPrefs] = useState<UiPreferences>(DEFAULT_UI_PREFERENCES);
+  const prefsRef = useRef<UiPreferences>(prefs);
   const [bridgePortInput, setBridgePortInput] = useState<string>(
     String(DEFAULT_RUNELITE_BRIDGE_PORT)
   );
@@ -101,7 +114,9 @@ export function SettingsPanel({
 
   // Flipping Utilities Auto-Sync settings (persisted in Supabase via /api/settings/sync)
   const [fuAutoSync, setFuAutoSync] = useState<boolean>(true);
-  const [fuAccountsInput, setFuAccountsInput] = useState<string>('r umbl');
+  const [fuAccounts, setFuAccounts] = useState<string[]>([]);
+  const [fuNewAccount, setFuNewAccount] = useState<string>('');
+  const [fuAccountHint, setFuAccountHint] = useState<string | null>(null);
   const [fuLoading, setFuLoading] = useState<boolean>(true);
   const [fuSaving, setFuSaving] = useState<boolean>(false);
   const [fuStatusMsg, setFuStatusMsg] = useState<string | null>(null);
@@ -117,10 +132,14 @@ export function SettingsPanel({
 
   useEffect(() => {
     const loaded = loadUiPreferences();
+    prefsRef.current = loaded;
     setPrefs(loaded);
     applyUiPreferences(loaded);
     const onThemeChange = () => {
-      setPrefs(loadUiPreferences());
+      const next = loadUiPreferences();
+      if (sameUiPreferences(prefsRef.current, next)) return;
+      prefsRef.current = next;
+      setPrefs(next);
     };
     window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
     setBridgePortInput(String(getSavedBridgePort()));
@@ -150,7 +169,7 @@ export function SettingsPanel({
         if (data.settings) {
           setFuAutoSync(Boolean(data.settings.autoSyncEnabled));
           if (Array.isArray(data.settings.allowedAccounts)) {
-            setFuAccountsInput(data.settings.allowedAccounts.join(', '));
+            setFuAccounts(normalizeAllowedAccounts(data.settings.allowedAccounts));
           }
           if (typeof data.settings.flipbotSystemPrompt === 'string') {
             setFlipbotSystemPrompt(data.settings.flipbotSystemPrompt);
@@ -167,41 +186,67 @@ export function SettingsPanel({
     return () => controller.abort();
   }, [isLocked]);
 
-  const persistFuSync = async (nextEnabled: boolean, nextAccountsText: string) => {
+  const persistFuSync = async (nextEnabled: boolean, nextAccounts: string[]) => {
     if (isLocked) return;
     setFuSaving(true);
     setFuError(null);
     setFuStatusMsg(null);
+    const previousAccounts = fuAccounts;
+    const previousEnabled = fuAutoSync;
+    setFuAutoSync(nextEnabled);
+    setFuAccounts(nextAccounts);
     try {
-      const accounts = nextAccountsText
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
       const res = await fetch('/api/settings/sync', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           autoSyncEnabled: nextEnabled,
-          allowedAccounts: accounts,
+          allowedAccounts: nextAccounts,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setFuAutoSync(previousEnabled);
+        setFuAccounts(previousAccounts);
         setFuError(data?.message || data?.error || `HTTP ${res.status}`);
         return;
       }
       if (data?.settings) {
         setFuAutoSync(Boolean(data.settings.autoSyncEnabled));
-        setFuAccountsInput((data.settings.allowedAccounts ?? []).join(', '));
+        setFuAccounts(normalizeAllowedAccounts(data.settings.allowedAccounts ?? []));
       }
       setFuStatusMsg('Saved');
       if (fuStatusTimerRef.current) clearTimeout(fuStatusTimerRef.current);
       fuStatusTimerRef.current = setTimeout(() => setFuStatusMsg(null), 2000);
     } catch (err) {
+      setFuAutoSync(previousEnabled);
+      setFuAccounts(previousAccounts);
       setFuError(err instanceof Error ? err.message : 'Failed to save sync settings');
     } finally {
       setFuSaving(false);
     }
+  };
+
+  const handleAddAccount = () => {
+    const result = addAllowedAccount(fuAccounts, fuNewAccount);
+    if (!result.added) {
+      setFuAccountHint(
+        result.reason === 'duplicate'
+          ? 'That RSN is already in the list.'
+          : result.reason === 'limit'
+          ? `Limit reached (${MAX_SYNC_ACCOUNTS} accounts). Remove one first.`
+          : 'Enter a RuneScape name (RSN).'
+      );
+      return;
+    }
+    setFuNewAccount('');
+    setFuAccountHint(null);
+    void persistFuSync(fuAutoSync, result.accounts);
+  };
+
+  const handleRemoveAccount = (target: string) => {
+    setFuAccountHint(null);
+    void persistFuSync(fuAutoSync, removeAllowedAccount(fuAccounts, target));
   };
 
   const persistGemPersona = async () => {
@@ -284,41 +329,51 @@ export function SettingsPanel({
   const botPageUrl = `${resolvedOrigin}/bot`;
   const briefApiUrl = `${resolvedOrigin}/api/public/brief`;
 
+  const applyPrefs = (next: UiPreferences) => {
+    prefsRef.current = next;
+    setPrefs(next);
+    saveUiPreferences(next);
+    applyUiPreferences(next);
+  };
+
   const updatePrefs = (patch: Partial<UiPreferences>) => {
-    setPrefs((prev) => {
-      const next: UiPreferences = { ...prev, ...patch };
-      if (patch.theme === 'clean-dark' || patch.theme === 'clean-light') {
-        next.mode = 'clean';
-        next.lastCleanTheme = patch.theme;
-      } else if (patch.theme) {
-        next.mode = 'bloomberg';
-        next.lastBloombergTheme = patch.theme;
-        if (!patch.feel && prev.feel === 'clean') {
-          next.feel = prev.lastBloombergFeel ?? 'crisp';
-        }
+    const prev = prefsRef.current;
+    const next: UiPreferences = { ...prev, ...patch };
+    if (patch.theme === 'clean-dark' || patch.theme === 'clean-light') {
+      next.mode = 'clean';
+      next.lastCleanTheme = patch.theme;
+    } else if (patch.theme) {
+      next.mode = 'bloomberg';
+      next.lastBloombergTheme = patch.theme;
+      if (!patch.feel && prev.feel === 'clean') {
+        next.feel = prev.lastBloombergFeel ?? 'crisp';
       }
-      if (patch.feel && patch.feel !== 'clean') {
-        next.lastBloombergFeel = patch.feel;
-      }
-      saveUiPreferences(next);
-      applyUiPreferences(next);
-      return next;
-    });
+    }
+    if (patch.feel && patch.feel !== 'clean') {
+      next.lastBloombergFeel = patch.feel;
+    }
+    applyPrefs(next);
   };
 
   const handleSelectMode = (targetMode: AestheticMode) => {
-    setPrefs((prev) => {
-      const next = toggleAestheticMode(prev, targetMode);
-      saveUiPreferences(next);
-      applyUiPreferences(next);
-      return next;
-    });
+    const next = toggleAestheticMode(prefsRef.current, targetMode);
+    if (next === prefsRef.current) return;
+    applyPrefs(next);
   };
 
   const handleReset = () => {
-    saveUiPreferences(DEFAULT_UI_PREFERENCES);
-    applyUiPreferences(DEFAULT_UI_PREFERENCES);
-    setPrefs(DEFAULT_UI_PREFERENCES);
+    applyPrefs({ ...DEFAULT_UI_PREFERENCES });
+  };
+
+  const [signingOut, setSigningOut] = useState(false);
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await fetch('/api/auth', { method: 'DELETE' });
+    } catch {
+      // Navigate to /login even if the request failed; middleware will re-prompt.
+    }
+    window.location.assign('/login');
   };
 
   return (
@@ -807,7 +862,7 @@ export function SettingsPanel({
                 aria-checked={fuAutoSync}
                 aria-label="Toggle Flipping Utilities Auto-Sync"
                 disabled={fuLoading || fuSaving}
-                onClick={() => void persistFuSync(!fuAutoSync, fuAccountsInput)}
+                onClick={() => void persistFuSync(!fuAutoSync, fuAccounts)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
                   fuAutoSync
                     ? 'border-[var(--green)] bg-[var(--green)]'
@@ -839,20 +894,69 @@ export function SettingsPanel({
           </div>
         ) : (
           <div className="space-y-2.5">
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="block font-mono text-[11px] font-medium text-[var(--muted)] uppercase">
+                  Synced Runescape Accounts
+                </span>
+                <span className="font-mono text-[10px] text-[var(--dim)] tabular-nums">
+                  {fuAccounts.length} / {MAX_SYNC_ACCOUNTS}
+                </span>
+              </div>
+
+              {fuAccounts.length === 0 ? (
+                <p className="rounded-[var(--radius-btn)] border border-dashed border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-[11px] text-[var(--muted)]">
+                  No accounts pinned yet — every RSN syncs automatically. Add one below to
+                  restrict sync to specific accounts.
+                </p>
+              ) : (
+                <ul className="flex flex-wrap gap-1.5">
+                  {fuAccounts.map((acc) => (
+                    <li
+                      key={acc}
+                      className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] py-1 pl-2.5 pr-1"
+                    >
+                      <span className="font-mono text-xs text-[var(--text)]">{acc}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${acc} from synced accounts`}
+                        title={`Remove ${acc}`}
+                        disabled={fuLoading || fuSaving}
+                        onClick={() => handleRemoveAccount(acc)}
+                        className="rounded-full p-0.5 text-[var(--muted)] transition hover:bg-[var(--red-bg)] hover:text-[var(--red)] disabled:opacity-50"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <label
-                  htmlFor="fu-synced-accounts"
+                  htmlFor="fu-new-account"
                   className="mb-1 block font-mono text-[11px] font-medium text-[var(--muted)] uppercase"
                 >
-                  Synced Account(s) (comma-separated RSNs)
+                  Add Account (RSN)
                 </label>
                 <input
-                  id="fu-synced-accounts"
+                  id="fu-new-account"
                   type="text"
-                  value={fuAccountsInput}
-                  disabled={fuLoading || fuSaving}
-                  onChange={(e) => setFuAccountsInput(e.target.value)}
+                  value={fuNewAccount}
+                  maxLength={MAX_SYNC_ACCOUNT_LEN}
+                  disabled={fuLoading || fuSaving || fuAccounts.length >= MAX_SYNC_ACCOUNTS}
+                  onChange={(e) => {
+                    setFuNewAccount(e.target.value);
+                    if (fuAccountHint) setFuAccountHint(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddAccount();
+                    }
+                  }}
                   placeholder="r umbl"
                   className="w-full rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 font-mono text-xs text-[var(--text)] placeholder:text-[var(--dim)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
                 />
@@ -860,25 +964,41 @@ export function SettingsPanel({
 
               <button
                 type="button"
-                disabled={fuLoading || fuSaving}
-                onClick={() => void persistFuSync(fuAutoSync, fuAccountsInput)}
+                disabled={
+                  fuLoading ||
+                  fuSaving ||
+                  !fuNewAccount.trim() ||
+                  fuAccounts.length >= MAX_SYNC_ACCOUNTS
+                }
+                onClick={handleAddAccount}
                 className="inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 font-mono text-xs font-bold text-[var(--accent-text)] transition hover:opacity-90 disabled:opacity-50"
               >
-                <Save className="h-3.5 w-3.5" />
-                <span>{fuSaving ? 'Saving...' : 'Save'}</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add</span>
               </button>
             </div>
 
+            {fuAccountHint && (
+              <p className="text-[11px] text-[var(--red)]">{fuAccountHint}</p>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <p className="text-[var(--muted)]">
-                Only matching RSN files sync automatically; other accounts like{' '}
-                <code className="font-mono text-[var(--text)]">lil rumb</code> are skipped.
+                Only matching RSN files sync automatically; other accounts are skipped. Removing
+                every account restores sync for all RSNs.
               </p>
-              {fuStatusMsg && (
-                <span className="inline-flex items-center gap-1 font-mono font-semibold text-[var(--green)]">
-                  <Check className="h-3.5 w-3.5" />
-                  {fuStatusMsg}
+              {fuSaving ? (
+                <span className="inline-flex items-center gap-1 font-mono font-semibold text-[var(--muted)]">
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  Saving...
                 </span>
+              ) : (
+                fuStatusMsg && (
+                  <span className="inline-flex items-center gap-1 font-mono font-semibold text-[var(--green)]">
+                    <Check className="h-3.5 w-3.5" />
+                    {fuStatusMsg}
+                  </span>
+                )
               )}
             </div>
 
@@ -889,6 +1009,64 @@ export function SettingsPanel({
             )}
           </div>
         )}
+      </section>
+
+      {/* RuneLite Exchange Logger watcher */}
+      <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <FileText className="h-4 w-4 text-[var(--accent)]" />
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text)]">
+              RuneLite Exchange Logger (Recommended)
+            </h2>
+            <p className="text-xs text-[var(--muted)]">
+              The Plugin Hub&apos;s <span className="text-[var(--text)]">Exchange Logger</span>{' '}
+              writes every GE slot change to disk. The PC watcher tails that folder and pushes
+              fills to Supabase, so this iPad sees them within seconds.
+            </p>
+          </div>
+        </div>
+
+        <ol className="space-y-2 text-xs text-[var(--muted)]">
+          <li>
+            <span className="font-mono text-[10px] font-bold text-[var(--accent)]">01</span>{' '}
+            In RuneLite: <span className="text-[var(--text)]">Configuration → Plugin Hub</span>,
+            install <span className="text-[var(--text)]">Exchange Logger</span>, and keep it
+            enabled.
+          </li>
+          <li>
+            <span className="font-mono text-[10px] font-bold text-[var(--accent)]">02</span>{' '}
+            Its config: set{' '}
+            <span className="text-[var(--text)]">Log Format = JSON</span> (or Tabular), leave{' '}
+            <span className="text-[var(--text)]">One File = Off</span>, and turn{' '}
+            <span className="text-[var(--text)]">Split By Account = On</span> so multi-account
+            logs stay separated.
+          </li>
+          <li>
+            <span className="font-mono text-[10px] font-bold text-[var(--accent)]">03</span>{' '}
+            On the gaming PC, run the watcher once:
+            <code className="mt-1 block rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 font-mono text-[11px] text-[var(--text)]">
+              npm.cmd run watch:exchange
+            </code>
+            <span className="mt-1 block">
+              It reads{' '}
+              <code className="text-[var(--text)]">
+                %USERPROFILE%\.runelite\exchange-logger
+              </code>{' '}
+              and posts to <code className="text-[var(--text)]">/api/trades</code> with{' '}
+              <code className="text-[var(--text)]">TRADES_INGEST_TOKEN</code>. Set{' '}
+              <code className="text-[var(--text)]">EXCHANGE_LOGGER_ACCOUNT</code> if the log is
+              shared across accounts.
+            </span>
+          </li>
+        </ol>
+
+        <p className="mt-3 border-t border-[var(--border)] pt-3 text-[11px] text-[var(--muted)]">
+          No watcher running? Use{' '}
+          <span className="text-[var(--text)]">My Flips → Import → Import RuneLite Exchange
+          Logger</span> to upload the files directly. Re-imports are safe; duplicates are
+          skipped.
+        </p>
       </section>
 
       {/* Flipbot Custom Gem Persona & Public Gem Feed */}
@@ -1034,6 +1212,27 @@ export function SettingsPanel({
           </div>
         </div>
       </section>
+
+      {!isLocked && (
+        <section className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text)]">Session</h2>
+            <p className="mt-0.5 text-xs text-[var(--muted)]">
+              End this browser session. You will need to sign in again with Discord or your
+              access key.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            disabled={signingOut}
+            className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 font-mono text-xs font-semibold text-[var(--muted)] transition hover:border-[var(--red-border)] hover:text-[var(--red)] disabled:opacity-50"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
+          </button>
+        </section>
+      )}
     </div>
   );
 }

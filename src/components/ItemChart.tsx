@@ -865,9 +865,28 @@ export function ItemChart({
       },
     };
 
+    // On tablets a vertical swipe over the chart should scroll the page, not pan
+    // the price scale. Horizontal drags and pinch still control the chart.
+    const commonInteraction = {
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: false,
+      },
+      handleScale: {
+        mouseWheel: true,
+        pinch: true,
+        axisPressedMouseMove: true,
+        axisDoubleClickReset: true,
+      },
+      kineticScroll: { touch: true, mouse: false },
+    };
+
     const priceChart = createChart(priceEl, {
       width: priceEl.clientWidth,
       height: priceHeight,
+      ...commonInteraction,
       layout: commonLayout,
       grid: commonGrid,
       crosshair: commonCrosshair,
@@ -1030,6 +1049,7 @@ export function ItemChart({
       volumeChart = createChart(volumeEl, {
         width: volumeEl.clientWidth,
         height: volumeHeight,
+        ...commonInteraction,
         layout: commonLayout,
         grid: commonGrid,
         crosshair: commonCrosshair,

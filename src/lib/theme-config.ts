@@ -213,6 +213,19 @@ export function toggleCleanPolarity(prefs: UiPreferences): UiPreferences {
   };
 }
 
+/** Value equality for UI preferences (cheap - all fields are short strings). */
+export function sameUiPreferences(a: UiPreferences, b: UiPreferences): boolean {
+  return (
+    a.mode === b.mode &&
+    a.theme === b.theme &&
+    a.feel === b.feel &&
+    a.iconSize === b.iconSize &&
+    a.lastCleanTheme === b.lastCleanTheme &&
+    a.lastBloombergTheme === b.lastBloombergTheme &&
+    a.lastBloombergFeel === b.lastBloombergFeel
+  );
+}
+
 export function loadUiPreferences(): UiPreferences {
   if (typeof window === 'undefined') return { ...DEFAULT_UI_PREFERENCES };
   try {

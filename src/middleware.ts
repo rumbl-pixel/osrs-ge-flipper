@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  getAppAccessKey,
   getSessionSecret,
+  isAuthConfigured,
   isPublicReadOnlyRoute,
   isSensitiveApiPath,
   SESSION_COOKIE_NAME,
@@ -58,10 +58,8 @@ export async function middleware(req: NextRequest) {
     }
   }
 
-  const accessKey = getAppAccessKey();
-
-  // Case 1: APP_ACCESS_KEY configured -> enforce signed session cookie + CSRF
-  if (accessKey) {
+  // Case 1: passcode or Discord OAuth configured -> enforce signed session cookie + CSRF
+  if (isAuthConfigured()) {
     const sessionToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
     const valid = await verifySessionToken(sessionToken, getSessionSecret());
 
@@ -94,13 +92,13 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Case 2: APP_ACCESS_KEY unset in production -> fail closed on all sensitive private APIs
+  // Case 2: no auth configured in production -> fail closed on all sensitive private APIs
   if (shouldFailClosedProduction() && isSensitiveApiPath(pathname)) {
     return NextResponse.json(
       {
         error: 'APP_AUTH_NOT_CONFIGURED',
         message:
-          'APP_ACCESS_KEY must be set in production before accessing private endpoints.',
+          'Configure APP_ACCESS_KEY or Discord OAuth before accessing private endpoints in production.',
       },
       { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
     );

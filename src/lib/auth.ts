@@ -1,3 +1,8 @@
+import {
+  getDiscordAuthConfig,
+  isDiscordAuthConfigured,
+} from './discord-auth.ts';
+
 export const SESSION_COOKIE_NAME = 'ge_terminal_session';
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
 
@@ -10,6 +15,7 @@ const SENSITIVE_API_PREFIXES = [
   '/api/ai',
   '/api/suggestions',
   '/api/evidence',
+  '/api/plan',
 ];
 
 const PUBLIC_READONLY_EXACT_PATHS = new Set(['/', '/bot']);
@@ -22,7 +28,21 @@ export function getAppAccessKey(): string {
 }
 
 export function getSessionSecret(): string {
-  return process.env.APP_SESSION_SECRET?.trim() || getAppAccessKey();
+  const explicit = process.env.APP_SESSION_SECRET?.trim();
+  if (explicit) return explicit;
+  const accessKey = getAppAccessKey();
+  if (accessKey) return accessKey;
+  // Discord-only deployments still need a signing key. Prefer APP_SESSION_SECRET;
+  // the client secret is high-entropy and server-only, so it is a safe fallback.
+  return getDiscordAuthConfig().clientSecret;
+}
+
+/**
+ * Auth is configured if either the legacy passcode or Discord OAuth is present.
+ * Discord-only deployments must still gate private routes.
+ */
+export function isAuthConfigured(): boolean {
+  return Boolean(getAppAccessKey()) || isDiscordAuthConfigured();
 }
 
 export function isProductionDeployment(): boolean {
@@ -61,7 +81,7 @@ export function isPublicReadOnlyRoute(pathname: string, method = 'GET'): boolean
  * configured (and without explicit local opt-out), so sensitive APIs must fail closed.
  */
 export function shouldFailClosedProduction(): boolean {
-  return !getAppAccessKey() && isProductionDeployment() && !isUnauthenticatedLocalAllowed();
+  return !isAuthConfigured() && isProductionDeployment() && !isUnauthenticatedLocalAllowed();
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -416,19 +436,24 @@ export async function enforceSensitiveRouteAuth(
     }
   }
 
-  const accessKey = getAppAccessKey();
-  if (!accessKey) {
+  if (!isAuthConfigured()) {
     if (shouldFailClosedProduction()) {
       return {
         ok: false,
         status: 503,
         error: 'APP_AUTH_NOT_CONFIGURED',
-        message: 'Set APP_ACCESS_KEY before accessing private endpoints in production.',
+        message:
+          'Set APP_ACCESS_KEY or Discord OAuth (DISCORD_CLIENT_ID + DISCORD_CLIENT_SECRET) before accessing private endpoints in production.',
       };
     }
     const csrf = verifySameOriginCsrf(req);
     if (!csrf.ok) {
-      return { ok: false, status: 403, error: 'CSRF_REJECTED', message: csrf.reason };
+      return {
+        ok: false,
+        status: 403,
+        error: 'CSRF_REJECTED',
+        message: csrf.reason,
+      };
     }
     return { ok: true, mode: 'local_dev' };
   }

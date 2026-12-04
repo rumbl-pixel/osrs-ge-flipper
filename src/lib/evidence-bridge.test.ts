@@ -6,6 +6,7 @@ import {
   EvidenceBridgeError,
   parsePlanJson,
   parsePlanMarkdown,
+  mergeTsEnginePlan,
   parseSyncOutput,
   validatePlanRequest,
   withEvidenceLock,
@@ -345,4 +346,64 @@ test('buildSafeSubprocessEnv strips secret env vars and withEvidenceLock seriali
     }),
   ]);
   assert.deepEqual(events, ['start-1', 'end-1', 'start-2', 'end-2']);
+});
+
+test('mergeTsEnginePlan re-derives exact TS-engine economics for holder recommendations', () => {
+  const sample = {
+    generated_at: '2026-01-01T00:00:00.000Z',
+    inputs: { spendable_gp: 50_000_000, deployable_gp: 50_000_000, horizon: 'intraday', strategies: ['patient'] },
+    buys: [
+      { id: 1000, name: 'Test item', action: 'buy', bucket: 'patient', strategy: 'patient', qty: 10, price: 1, sell_target: 1, expected_profit: 1 },
+    ],
+  };
+  const parsed = parsePlanJson(JSON.stringify(sample));
+  const now = Math.floor(Date.now() / 1000);
+  const market = [
+    {
+      id: 1000,
+      name: 'Test item',
+      icon: '',
+      members: true,
+      buyLimit: 10_000,
+      highAlch: null,
+      buyPrice: 1000,
+      sellPrice: 1100,
+      highTime: now,
+      lowTime: now,
+      sellTime: now,
+      tax: 0,
+      netMargin: 0,
+      roiPct: 0,
+      volume1h: 500,
+      volume24h: 10_000,
+      avgHigh24h: null,
+      avgLow24h: null,
+      change24hGp: null,
+      change24hPct: null,
+      potential4hProfit: null,
+      score: 70,
+      tier: 'Strong',
+    },
+  ];
+
+  const merged = mergeTsEnginePlan(parsed, market as never);
+  const row = merged.recommendations[0];
+  assert.equal(row.itemId, 1000);
+  assert.ok(row.price >= 1000 && row.price <= 1100);
+  assert.ok(row.sellTarget !== null && row.sellTarget <= 1100);
+  assert.equal(row.capital, row.price * row.qty);
+  assert.ok(row.expectedProfit !== null && row.expectedProfit >= 0);
+  assert.equal(merged.summary.plannedBuyGp, row.capital);
+  assert.match(merged.rawMarkdown, /mergeTsEngine|\| \*\*buy\*\* \| Test item \|/);
+});
+
+test('mergeTsEnginePlan leaves unknown items untouched', () => {
+  const sample = {
+    generated_at: '2026-01-01T00:00:00.000Z',
+    inputs: { spendable_gp: 1_000_000, deployable_gp: 1_000_000 },
+    buys: [{ id: 999_999, name: 'Ghost item', action: 'buy', strategy: 'patient', qty: 5, price: 42 }],
+  };
+  const parsed = parsePlanJson(JSON.stringify(sample));
+  const merged = mergeTsEnginePlan(parsed, []);
+  assert.equal(merged, parsed);
 });

@@ -22,8 +22,13 @@ import {
   stripMarkdownJsonFences,
 } from './ai-chat.ts';
 import {
+  addAllowedAccount,
+  isAccountAllowedForSync,
   MAX_FLIPBOT_SYSTEM_PROMPT_LEN,
+  MAX_SYNC_ACCOUNTS,
+  normalizeAllowedAccounts,
   normalizeFlipbotSystemPrompt,
+  removeAllowedAccount,
 } from './sync-settings.ts';
 import type { MarketItem, MarketSnapshotResponse } from './types.ts';
 
@@ -171,11 +176,15 @@ test('enforceSensitiveRouteAuth handles session cookie, bearer import bypass, an
   const origNodeEnv = process.env.NODE_ENV;
   const origAllowLocal = process.env.ALLOW_UNAUTHENTICATED_LOCAL;
   const origIngest = process.env.TRADES_INGEST_TOKEN;
+  const origDiscordId = process.env.DISCORD_CLIENT_ID;
+  const origDiscordSecret = process.env.DISCORD_CLIENT_SECRET;
 
   try {
     // 1. Production with APP_ACCESS_KEY unset -> fail closed 503
     delete process.env.APP_ACCESS_KEY;
     delete process.env.APP_SESSION_SECRET;
+    delete process.env.DISCORD_CLIENT_ID;
+    delete process.env.DISCORD_CLIENT_SECRET;
     process.env.VERCEL_ENV = 'production';
     delete process.env.ALLOW_UNAUTHENTICATED_LOCAL;
     process.env.TRADES_INGEST_TOKEN = 'ingest-secret-token';
@@ -235,6 +244,10 @@ test('enforceSensitiveRouteAuth handles session cookie, bearer import bypass, an
     else process.env.APP_ACCESS_KEY = origAccess;
     if (origSecret === undefined) delete process.env.APP_SESSION_SECRET;
     else process.env.APP_SESSION_SECRET = origSecret;
+    if (origDiscordId === undefined) delete process.env.DISCORD_CLIENT_ID;
+    else process.env.DISCORD_CLIENT_ID = origDiscordId;
+    if (origDiscordSecret === undefined) delete process.env.DISCORD_CLIENT_SECRET;
+    else process.env.DISCORD_CLIENT_SECRET = origDiscordSecret;
     if (origVercelEnv === undefined) delete process.env.VERCEL_ENV;
     else process.env.VERCEL_ENV = origVercelEnv;
     const mutableEnv = process.env as Record<string, string | undefined>;
@@ -289,6 +302,33 @@ test('normalizeFlipbotSystemPrompt trims and clamps to 6000 chars', () => {
     normalizeFlipbotSystemPrompt('x'.repeat(MAX_FLIPBOT_SYSTEM_PROMPT_LEN + 500)).length,
     MAX_FLIPBOT_SYSTEM_PROMPT_LEN
   );
+});
+
+test('allowed account add/remove helpers dedupe case-insensitively and cap the list', () => {
+  const base = ['r umbl', 'Lil Rumb'];
+  assert.equal(isAccountAllowedForSync('LIL RUMB', base), true);
+
+  const added = addAllowedAccount(base, '  Iron   Main  ');
+  assert.equal(added.added, true);
+  assert.deepEqual(added.accounts, ['r umbl', 'Lil Rumb', 'Iron Main']);
+
+  const dup = addAllowedAccount(added.accounts, 'R UMBL');
+  assert.equal(dup.added, false);
+  assert.equal(dup.reason, 'duplicate');
+  assert.equal(dup.accounts.length, 3);
+
+  const invalid = addAllowedAccount(base, '   ');
+  assert.equal(invalid.added, false);
+  assert.equal(invalid.reason, 'invalid');
+
+  assert.deepEqual(removeAllowedAccount(base, 'lil rumb'), ['r umbl']);
+  assert.deepEqual(removeAllowedAccount(['r umbl'], 'r umbl'), []);
+
+  const full = Array.from({ length: MAX_SYNC_ACCOUNTS }, (_, i) => `acct${i}`);
+  const over = addAllowedAccount(full, 'acct-extra');
+  assert.equal(over.added, false);
+  assert.equal(over.reason, 'limit');
+  assert.equal(normalizeAllowedAccounts([...full, 'overflow']).length, MAX_SYNC_ACCOUNTS);
 });
 
 test('public brief builder, markdown formatter, and Flipbot item helpers work cleanly', () => {

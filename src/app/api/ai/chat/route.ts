@@ -56,6 +56,7 @@ interface ChatRequestBody {
   cashStack?: number | null;
   members?: MembersFilter;
   accountName?: string;
+  agentMode?: boolean;
 }
 
 async function loadScopedPersonalSummary(
@@ -377,7 +378,8 @@ export async function POST(req: NextRequest) {
     const systemInstruction = [buildFlipbotSystemInstruction(syncSettings.flipbotSystemPrompt), memoryBlock]
       .filter(Boolean)
       .join('\n\n');
-    const intent = classifyFlipbotIntent(latestUserMsg);
+    const intent =
+      body.agentMode === true ? 'deep' : classifyFlipbotIntent(latestUserMsg);
     const marginThreshold = parseMarginThreshold(latestUserMsg);
     const thresholdPicks = marginThreshold !== null
       ? pickMarginThresholdMatches(memberFiltered, marginThreshold, cashStack)

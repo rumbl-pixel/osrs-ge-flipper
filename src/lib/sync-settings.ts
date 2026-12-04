@@ -23,15 +23,45 @@ export function normalizeAllowedAccounts(raw: unknown): string[] {
   const out: string[] = [];
   for (const entry of raw) {
     if (typeof entry !== 'string') continue;
-    const cleaned = entry.trim().slice(0, 64);
+    const cleaned = entry.replace(/\s+/g, ' ').trim().slice(0, MAX_SYNC_ACCOUNT_LEN);
     if (!cleaned) continue;
     const key = cleaned.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(cleaned);
-    if (out.length >= 10) break;
+    if (out.length >= MAX_SYNC_ACCOUNTS) break;
   }
   return out;
+}
+
+export const MAX_SYNC_ACCOUNTS = 10;
+export const MAX_SYNC_ACCOUNT_LEN = 64;
+
+export function addAllowedAccount(
+  accounts: readonly string[],
+  candidate: string
+): { accounts: string[]; added: boolean; reason?: 'invalid' | 'duplicate' | 'limit' } {
+  const cleaned = candidate.replace(/\s+/g, ' ').trim().slice(0, MAX_SYNC_ACCOUNT_LEN);
+  const current = normalizeAllowedAccounts([...accounts]);
+  if (!cleaned) return { accounts: current, added: false, reason: 'invalid' };
+  const key = cleaned.toLowerCase();
+  if (current.some((acc) => acc.toLowerCase() === key)) {
+    return { accounts: current, added: false, reason: 'duplicate' };
+  }
+  if (current.length >= MAX_SYNC_ACCOUNTS) {
+    return { accounts: current, added: false, reason: 'limit' };
+  }
+  return { accounts: [...current, cleaned], added: true };
+}
+
+export function removeAllowedAccount(
+  accounts: readonly string[],
+  target: string
+): string[] {
+  const key = target.trim().toLowerCase();
+  return normalizeAllowedAccounts([...accounts]).filter(
+    (acc) => acc.toLowerCase() !== key
+  );
 }
 
 export function normalizeFlipbotSystemPrompt(raw: unknown): string {

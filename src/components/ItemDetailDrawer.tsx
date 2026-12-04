@@ -130,6 +130,11 @@ export function ItemDetailDrawer({
     >
       <div
         className="flex h-full w-full flex-col overflow-y-auto border-l border-[var(--border)] bg-[var(--surface-glass)] p-4 shadow-2xl backdrop-blur-md sm:p-5 md:max-w-3xl"
+        style={{
+          paddingTop: 'max(1rem, env(safe-area-inset-top))',
+          paddingRight: 'max(1rem, env(safe-area-inset-right))',
+          paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

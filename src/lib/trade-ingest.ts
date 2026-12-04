@@ -409,8 +409,11 @@ export function normalizeTradePayload(raw: unknown): NormalizeTradeResult {
 
     const netTotal = grossTotal - effectiveTax;
 
+    const logicalSource: TradeSource =
+      obj.source === 'exchange_logger' ? 'exchange_logger' : 'geterminal';
+
     const fingerprint = [
-      'geterminal',
+      logicalSource,
       accountName,
       occurredAt,
       slot,
@@ -428,9 +431,12 @@ export function normalizeTradePayload(raw: unknown): NormalizeTradeResult {
       kind: 'row',
       row: {
         idempotency_key: idempotencyKey,
-        source: 'geterminal',
+        source: logicalSource,
         db_source: 'exchange_logger',
-        source_version: GETERMINAL_SOURCE_VERSION,
+        source_version:
+          logicalSource === 'exchange_logger'
+            ? EXCHANGE_LOGGER_SOURCE_VERSION
+            : GETERMINAL_SOURCE_VERSION,
         account_name: accountName,
         side: derivedSide,
         raw_state: state,

@@ -49,7 +49,7 @@ export function FormattedNumberInput({
     <input
       {...rest}
       type="text"
-      inputMode="text"
+      inputMode={allowDecimal ? 'decimal' : 'numeric'}
       autoComplete="off"
       value={display}
       onChange={(e) => {

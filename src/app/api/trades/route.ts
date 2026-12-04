@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceSensitiveRouteAuth } from '@/lib/auth';
 import {
   normalizeTradePayload,
-  verifyBearerToken,
   type TradeInsertRow,
 } from '@/lib/trade-ingest';
 import {
@@ -25,23 +25,21 @@ export async function GET() {
       authConfigured: Boolean(process.env.TRADES_INGEST_TOKEN?.trim()),
       supabaseConfigured: Boolean(getSupabaseAdmin()),
       message:
-        'GE Terminal trade ingest ready. Send POST with Authorization: Bearer <TRADES_INGEST_TOKEN>.',
+        'GE Terminal trade ingest ready. Send POST with Authorization: Bearer <TRADES_INGEST_TOKEN> from the watcher, or POST from a signed-in browser session.',
     },
     { headers: { 'Cache-Control': 'private, no-store' } }
   );
 }
 
 export async function POST(req: NextRequest) {
-  const expectedToken = process.env.TRADES_INGEST_TOKEN?.trim();
-  if (!expectedToken) {
+  // Accept either the server-to-server ingest bearer token (watcher) or a
+  // signed-in browser session (manual Exchange Logger import in My Flips).
+  const auth = await enforceSensitiveRouteAuth(req, { allowTradesBearer: true });
+  if (!auth.ok) {
     return NextResponse.json(
-      { error: 'TRADES_INGEST_TOKEN is not configured on the server' },
-      { status: 503 }
+      { error: auth.error, message: auth.message },
+      { status: auth.status, headers: { 'Cache-Control': 'private, no-store' } }
     );
-  }
-
-  if (!verifyBearerToken(req.headers.get('authorization'), expectedToken)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const contentLengthHeader = req.headers.get('content-length');

@@ -12,6 +12,14 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 let lastPlanCache: EvidencePlanResponse | null = null;
+const LAST_PLAN_CACHE_TTL_MS = 10 * 60 * 1000;
+let lastPlanCachedAt = 0;
+
+function getFreshLastPlan(): EvidencePlanResponse | null {
+  if (!lastPlanCache) return null;
+  if (Date.now() - lastPlanCachedAt > LAST_PLAN_CACHE_TTL_MS) return null;
+  return lastPlanCache;
+}
 
 const SERVERLESS_UNAVAILABLE_ERROR =
   'Evidence Bot requires the local Python engine (not available on Vercel serverless).';
@@ -41,7 +49,7 @@ export async function GET(req: NextRequest) {
       {
         ok: true,
         status,
-        lastPlan: lastPlanCache,
+        lastPlan: getFreshLastPlan(),
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
@@ -119,6 +127,7 @@ export async function POST(req: NextRequest) {
   try {
     const plan = await runEvidencePlan(body);
     lastPlanCache = plan;
+    lastPlanCachedAt = Date.now();
     return NextResponse.json(plan, {
       headers: { 'Cache-Control': 'private, no-store' },
     });

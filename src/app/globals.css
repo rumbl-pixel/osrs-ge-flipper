@@ -516,6 +516,17 @@
   --font-sans: var(--font-atkinson), var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
+/* Modern Clean uses opaque surfaces; backdrop blur is invisible there and costly on iPad. */
+[data-mode="clean"] .backdrop-blur,
+[data-mode="clean"] .backdrop-blur-xs,
+[data-mode="clean"] .backdrop-blur-sm,
+[data-mode="clean"] .backdrop-blur-md,
+[data-mode="clean"] .backdrop-blur-lg,
+[data-mode="clean"] .backdrop-blur-xl {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* Item Icon Size Tokens */
 :root,
 [data-icon-size="lg"] {

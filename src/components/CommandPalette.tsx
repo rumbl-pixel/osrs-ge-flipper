@@ -21,7 +21,9 @@ export type CommandPaletteTab =
   | 'market'
   | 'arbitrage'
   | 'flips'
+  | 'chat'
   | 'evidence'
+  | 'intel'
   | 'alerts'
   | 'settings';
 
@@ -66,10 +68,10 @@ const NAV_ACTIONS: NavAction[] = [
     icon: BookOpen,
   },
   {
-    id: 'evidence',
-    label: 'Evidence Bot',
-    subtitle: 'AI-assisted trade plan & evidence bridge',
-    keywords: ['evidence', 'bot', 'planner', 'ai', 'plan'],
+    id: 'intel',
+    label: 'Flipbot Intel',
+    subtitle: 'Deterministic plan, open-offer triage & advisor chat',
+    keywords: ['evidence', 'bot', 'flipbot', 'planner', 'plan', 'chat', 'triage', 'ai'],
     icon: Bot,
   },
   {

@@ -410,7 +410,7 @@ export function NextSuggestionCard({
             onClick={() => void fetchEnriched({ forceRefresh: true })}
             disabled={refreshing || loadingEnriched}
             title="Re-fetch Wiki 1h/6h timeseries and personal flip history"
-            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--accent-bg)] px-2.5 py-1 font-bold text-[var(--accent-fg)] transition hover:border-[var(--accent)] disabled:opacity-45"
+            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--accent-bg)] min-h-[34px] px-2.5 py-1 font-bold text-[var(--accent-fg)] transition hover:border-[var(--accent)] disabled:opacity-45"
           >
             <RefreshCw className={`h-3 w-3 ${refreshing || loadingEnriched ? 'animate-spin' : ''}`} />
             <span>{refreshing ? 'LEARNING...' : 'LEARN & REFRESH'}</span>
@@ -420,7 +420,7 @@ export function NextSuggestionCard({
             onClick={handleSkip}
             disabled={!current}
             title="Skip this item for the rest of the session"
-            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] min-h-[34px] px-2.5 py-1 font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-40"
           >
             <SkipForward className="h-3 w-3" />
             <span>SKIP</span>
@@ -430,7 +430,7 @@ export function NextSuggestionCard({
             onClick={handleNext}
             disabled={suggestions.length <= 1}
             title="Show the next ranked suggestion"
-            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1 font-bold text-[var(--text)] transition hover:border-[var(--accent)] disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] min-h-[34px] px-2.5 py-1 font-bold text-[var(--text)] transition hover:border-[var(--accent)] disabled:opacity-40"
           >
             <span>NEXT</span>
             <ArrowRight className="h-3 w-3" />
@@ -440,7 +440,7 @@ export function NextSuggestionCard({
               type="button"
               onClick={handleReset}
               title="Reset skipped items and return to #1"
-              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1 font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] min-h-[34px] px-2.5 py-1 font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
             >
               <RotateCcw className="h-3 w-3" />
               <span>RESET</span>
@@ -560,7 +560,7 @@ export function NextSuggestionCard({
                 type="button"
                 onClick={() => onSelectItem(current.item)}
                 title="Load this item into the Live Desk chart and order ticket"
-                className={`rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
+                className={`rounded-[var(--radius-btn)] border min-h-[36px] px-2.5 py-1.5 font-bold transition ${
                   isLoaded
                     ? 'border-[var(--green)] bg-[var(--green-bg)] text-[var(--green)]'
                     : 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)] hover:opacity-90'
@@ -572,7 +572,7 @@ export function NextSuggestionCard({
                 type="button"
                 onClick={() => handleCopy('buy', current.buyPrice)}
                 title="Copy recommended buy offer price to clipboard"
-                className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--green-border)] bg-[var(--green-bg)] px-2.5 py-1.5 font-bold text-[var(--green)] transition hover:border-[var(--green)]"
+                className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--green-border)] bg-[var(--green-bg)] min-h-[36px] px-2.5 py-1.5 font-bold text-[var(--green)] transition hover:border-[var(--green)]"
               >
                 {copiedKey === 'buy' ? (
                   <Check className="h-3 w-3" />
@@ -585,7 +585,7 @@ export function NextSuggestionCard({
                 type="button"
                 onClick={() => handleCopy('sell', current.sellPrice)}
                 title="Copy recommended sell offer price to clipboard"
-                className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] px-2.5 py-1.5 font-bold text-[var(--text)] transition hover:border-[var(--accent)]"
+                className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--subtle)] min-h-[36px] px-2.5 py-1.5 font-bold text-[var(--text)] transition hover:border-[var(--accent)]"
               >
                 {copiedKey === 'sell' ? (
                   <Check className="h-3 w-3 text-[var(--green)]" />

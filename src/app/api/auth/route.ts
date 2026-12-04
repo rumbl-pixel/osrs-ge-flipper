@@ -6,12 +6,14 @@ import {
   getAppAccessKey,
   getClientIp,
   getSessionSecret,
+  isAuthConfigured,
   SESSION_COOKIE_NAME,
   shouldFailClosedProduction,
   verifySameOriginCsrf,
   verifySecretTimingSafe,
   verifySessionToken,
 } from '@/lib/auth';
+import { isDiscordAuthConfigured } from '@/lib/discord-auth';
 
 export const runtime = 'nodejs';
 
@@ -19,19 +21,21 @@ const LOGIN_RATE_LIMIT = 10;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
 export async function GET(req: NextRequest) {
-  const accessKey = getAppAccessKey();
+  const authConfigured = isAuthConfigured();
   const cookieVal = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const authenticated = accessKey
+  const authenticated = authConfigured
     ? await verifySessionToken(cookieVal, getSessionSecret())
     : !shouldFailClosedProduction();
 
   const failClosed = shouldFailClosedProduction();
   return NextResponse.json(
     {
-      authEnabled: Boolean(accessKey),
-      authRequired: Boolean(accessKey) || failClosed,
+      authEnabled: authConfigured,
+      authRequired: authConfigured || failClosed,
       authenticated,
       failClosedProduction: failClosed,
+      discordEnabled: isDiscordAuthConfigured(),
+      passcodeEnabled: Boolean(getAppAccessKey()),
     },
     {
       status: 200,
@@ -75,7 +79,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error: 'AUTH_NOT_CONFIGURED',
-        message: 'APP_ACCESS_KEY is not configured on the server.',
+        message:
+          'Passcode sign-in is not configured. Use Discord sign-in or set APP_ACCESS_KEY.',
       },
       { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
     );

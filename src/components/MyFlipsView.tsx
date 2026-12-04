@@ -37,6 +37,7 @@ import {
 import type { MarketItem } from '@/lib/types';
 import { ConfirmMatchesPanel } from './ConfirmMatchesPanel';
 import { FlippingUtilitiesImporter } from './FlippingUtilitiesImporter';
+import { ExchangeLoggerImporter } from './ExchangeLoggerImporter';
 import { MobileQuickLogForm } from './MobileQuickLogForm';
 import { PortfolioOverview } from './PortfolioOverview';
 
@@ -1124,6 +1125,11 @@ export function MyFlipsView({
           <div ref={importSectionRef}>
             <FlippingUtilitiesImporter onImportSuccess={() => loadLedger(false)} />
           </div>
+
+          <ExchangeLoggerImporter
+            marketItems={marketItems}
+            onImportSuccess={() => loadLedger(false)}
+          />
         </div>
       )}
     </div>

@@ -195,9 +195,9 @@ export function LiveDeskPanel({
           : 'SEND TO RUNELITE';
 
   return (
-    <div className="grid min-w-0 w-full grid-cols-1 gap-3 xl:grid-cols-12">
+    <div className="grid min-w-0 w-full grid-cols-1 gap-3 lg:grid-cols-12">
       {/* Left: Item Chart & Quote */}
-      <section className="min-w-0 w-full rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] backdrop-blur-md xl:col-span-7">
+      <section className="min-w-0 w-full rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] backdrop-blur-md lg:col-span-7">
         {/* Title Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-1.5">
           <div className="flex min-w-0 items-center gap-2">
@@ -423,7 +423,7 @@ export function LiveDeskPanel({
       </section>
 
       {/* Right: Order Ticket */}
-      <section className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] backdrop-blur-md xl:col-span-5">
+      <section className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] backdrop-blur-md lg:col-span-5">
         <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--subtle)] px-3 py-1.5">
           <h2 className="text-xs font-bold tracking-wider text-[var(--accent)] uppercase">
             ORDER TICKET
@@ -448,7 +448,7 @@ export function LiveDeskPanel({
                       setBuyInput(String(Math.max(1, cur - mult)));
                     }}
                     title="Decrease buy price (-1 gp, Shift: -10, Ctrl: -100)"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--buy-border)] bg-[var(--canvas)] font-mono text-xs font-bold text-[var(--buy-fg)] hover:opacity-80"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--buy-border)] bg-[var(--canvas)] font-mono text-xs font-bold text-[var(--buy-fg)] hover:opacity-80"
                   >
                     −
                   </button>
@@ -463,7 +463,7 @@ export function LiveDeskPanel({
                       setBuyInput(String(cur + mult));
                     }}
                     title="Increase buy price (+1 gp, Shift: +10, Ctrl: +100)"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--buy-border)] bg-[var(--canvas)] font-mono text-xs font-bold text-[var(--buy-fg)] hover:opacity-80"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--buy-border)] bg-[var(--canvas)] font-mono text-xs font-bold text-[var(--buy-fg)] hover:opacity-80"
                   >
                     +
                   </button>
@@ -484,7 +484,7 @@ export function LiveDeskPanel({
                       setSellInput(String(Math.max(1, cur - mult)));
                     }}
                     title="Decrease sell price (-1 gp, Shift: -10, Ctrl: -100)"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--sell-border)] bg-[var(--canvas)] font-mono text-xs font-bold text-[var(--sell-fg)] hover:opacity-80"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--sell-border)] bg-[var(--canvas)] font-mono text-xs font-bold text-[var(--sell-fg)] hover:opacity-80"
                   >
                     −
                   </button>
@@ -499,7 +499,7 @@ export function LiveDeskPanel({
                       setSellInput(String(cur + mult));
                     }}
                     title="Increase sell price (+1 gp, Shift: +10, Ctrl: +100)"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--sell-border)] bg-[var(--canvas)] font-mono text-xs font-bold text-[var(--sell-fg)] hover:opacity-80"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-[var(--sell-border)] bg-[var(--canvas)] font-mono text-xs font-bold text-[var(--sell-fg)] hover:opacity-80"
                   >
                     +
                   </button>

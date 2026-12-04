@@ -2,6 +2,14 @@ import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import {
+  DEFAULT_PLAN_PARAMS,
+  scorePlanItem,
+  type PlanHorizon,
+  type PlanStrategy,
+} from './plan-engine.ts';
+import type { MarketItem } from './types.ts';
+import { fetchMarketSnapshot } from './wiki-api.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1232,6 +1240,97 @@ export async function runEvidenceSync(overrideRepoDir?: string): Promise<Evidenc
   return withEvidenceLock(() => runEvidenceSyncUnlocked(overrideRepoDir));
 }
 
+/**
+ * Re-stamps a local-holder plan with the deterministic TS engine economics so
+ * every price, tax, target, quantity and profit figure is computed here. The
+ * Python holder is trusted only for *what to buy* (which item, which side);
+ * sizing, tax, sell target and expected value are re-derived from live data.
+ */
+export function mergeTsEnginePlan(
+  plan: ParsedEvidencePlan,
+  items: readonly MarketItem[]
+): ParsedEvidencePlan {
+  if (items.length === 0 || plan.recommendations.length === 0) {
+    return plan;
+  }
+
+  const byId = new Map<number, MarketItem>();
+  const byName = new Map<string, MarketItem>();
+  for (const item of items) {
+    byId.set(item.id, item);
+    byName.set(item.name.trim().toLowerCase(), item);
+  }
+
+  const horizon: PlanHorizon = plan.summary.horizon === 'overnight' ? 'overnight' : 'intraday';
+  const strategyMap: Record<string, PlanStrategy> = {
+    active: 'active',
+    'active-margin': 'active',
+    patient: 'patient',
+    'patient-band': 'patient',
+    'patient-probe': 'probe',
+    probe: 'probe',
+    time: 'time',
+    'time-of-day': 'time',
+    balanced: 'balanced',
+    conservative: 'conservative',
+  };
+
+  const recs: EvidenceRecommendation[] = plan.recommendations.map((row) => {
+    const item =
+      (row.itemId !== null ? byId.get(row.itemId) : undefined) ??
+      byName.get(row.item.trim().toLowerCase());
+    if (!item) return row;
+    const strategy = strategyMap[row.strategy] ?? 'balanced';
+    const scored = scorePlanItem({
+      item,
+      strategy,
+      params: DEFAULT_PLAN_PARAMS,
+      horizon,
+    });
+    if (!scored.suggestable || !scored.economics) return row;
+
+    const qty = Math.max(1, Math.round(row.qty || 1));
+    const buyPrice = scored.economics.buyPrice;
+    const sellTarget = scored.economics.sellPrice;
+    const netMarginPerUnit = scored.economics.netMarginPerItem;
+    const expectedProfit = Math.max(0, Math.round(netMarginPerUnit * scored.fill.successProbability * qty));
+    return {
+      ...row,
+      itemId: item.id,
+      price: buyPrice,
+      capital: qty * buyPrice,
+      sellTarget,
+      expectedProfit,
+      liveLow: Math.round(item.buyPrice),
+      liveHigh: Math.round(item.sellPrice),
+      strategy,
+      reason:
+        scored.reasons.length > 0
+          ? `${row.reason ? row.reason + ' · ' : ''}${scored.reasons.join(' · ')}`
+          : row.reason,
+    };
+  });
+
+  const plannedBuyGp = recs.reduce((sum, r) => sum + (r.capital ?? 0), 0);
+  const deployableGp = plan.summary.deployableGp;
+  const summary: EvidencePlanSummary = {
+    ...plan.summary,
+    plannedBuyGp,
+    unspentGp: Math.max(0, deployableGp - plannedBuyGp),
+    utilizationPct:
+      deployableGp > 0 ? Math.round((plannedBuyGp / deployableGp) * 1000) / 10 : 0,
+  };
+
+  const merged: ParsedEvidencePlan = {
+    ...plan,
+    summary,
+    recommendations: recs,
+  };
+  return {
+    ...merged,
+    rawMarkdown: formatPlanMarkdown(merged),
+  };
+}
 export async function runEvidencePlan(
   rawInput: Partial<EvidencePlanRequest>,
   overrideRepoDir?: string
@@ -1353,16 +1452,26 @@ export async function runEvidencePlan(
 
     const trimmed = stdout.trim();
     const parsed = trimmed.startsWith('{') ? parsePlanJson(trimmed) : parsePlanMarkdown(trimmed);
+    let merged = parsed;
+    try {
+      const snapshot = await fetchMarketSnapshot();
+      merged = mergeTsEnginePlan(parsed, snapshot.items);
+    } catch (mergeErr) {
+      console.warn(
+        'Evidence plan TS-engine merge skipped:',
+        mergeErr instanceof Error ? mergeErr.message : String(mergeErr)
+      );
+    }
     const status = readEvidenceStatus(repoDir);
 
     return {
       ok: true,
-      generatedAt: parsed.summary.generatedAt,
+      generatedAt: merged.summary.generatedAt,
       offerSource,
       warning,
       sync: syncResult,
       status,
-      ...parsed,
+      ...merged,
     };
   });
 }

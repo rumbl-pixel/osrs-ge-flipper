@@ -93,8 +93,7 @@ import { ArbitragePanel } from './ArbitragePanel';
 import { CleanTopNav } from './CleanTopNav';
 import { CommandPalette } from './CommandPalette';
 import { CustomizeScreenersModal } from './CustomizeScreenersModal';
-import { EvidencePlannerPanel } from './EvidencePlannerPanel';
-import { FlipbotChatPanel } from './FlipbotChatPanel';
+import { IntelWorkspace } from './IntelWorkspace';
 import { ItemDetailDrawer } from './ItemDetailDrawer';
 import { LiveDeskPanel } from './LiveDeskPanel';
 import { MarketIndexesStrip } from './MarketIndexesStrip';
@@ -189,7 +188,7 @@ function parseOptionalNumber(raw: string): number | null {
 
 export function MarketTerminal() {
   const [activeTab, setActiveTab] = useState<
-    'market' | 'arbitrage' | 'flips' | 'chat' | 'evidence' | 'alerts' | 'settings'
+    'market' | 'arbitrage' | 'flips' | 'chat' | 'evidence' | 'intel' | 'alerts' | 'settings'
   >('market');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [accountFilter, setAccountFilter] = useState<string>('all');
@@ -528,7 +527,7 @@ export function MarketTerminal() {
         const msg =
           data?.message ??
           data?.error ??
-          `Live market API returned HTTP ${marketRes.status} — click Retry to reload`;
+          `Live market API returned HTTP ${marketRes.status} - click Retry to reload`;
         if (!isManual && marketRes.status >= 500 && !autoRetryDoneRef.current) {
           autoRetryDoneRef.current = true;
           if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
@@ -825,8 +824,7 @@ export function MarketTerminal() {
   const isWatchlistNav = activeTab === 'market' && preset === 'watchlist';
   const isArbitrageNav = activeTab === 'arbitrage';
   const isFlipsNav = activeTab === 'flips';
-  const isChatNav = activeTab === 'chat';
-  const isEvidenceNav = activeTab === 'evidence';
+  const isIntelNav = activeTab === 'intel';
   const isAlertsNav = activeTab === 'alerts';
   const isSettingsNav = activeTab === 'settings';
   const isSignedOutPublic =
@@ -1053,7 +1051,7 @@ export function MarketTerminal() {
               <button
                 type="button"
                 onClick={() => setActiveTab('arbitrage')}
-                title="Unified Arbitrage Engine — Armour Sets (Box/Unpack), Potion Decanting, and Crafting Recipes"
+                title="Unified Arbitrage Engine - Armour Sets (Box/Unpack), Potion Decanting, and Crafting Recipes"
                 className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
                   isArbitrageNav
                     ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
@@ -1087,30 +1085,16 @@ export function MarketTerminal() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab('chat')}
-                title="Conversational Flipbot Chat powered by Gemini + live post-tax OSRS Wiki prices"
+                onClick={() => setActiveTab('intel')}
+                title="Flipbot Intel — deterministic plan, open-offer triage & chat in one place"
                 className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
-                  isChatNav
-                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
-                    : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
-                }`}
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                <span>Flipbot Chat</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('evidence')}
-                title="Deterministic Evidence-Based OSRS Flipper — triages open GE offers and sizes survival-gated buys"
-                className={`flex w-full items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
-                  isEvidenceNav
+                  isIntelNav
                     ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
                     : 'border-transparent text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
                 }`}
               >
                 <Cpu className="h-3.5 w-3.5" />
-                <span>Evidence Bot</span>
+                <span>Flipbot Intel</span>
               </button>
 
               <button
@@ -1261,7 +1245,7 @@ export function MarketTerminal() {
                         <span className="truncate">{def.label}</span>
                       </span>
                       <span className="shrink-0 text-[10px] text-[var(--dim)] tabular-nums">
-                        {snapshot ? wikiListCounts[def.id] : '—'}
+                        {snapshot ? wikiListCounts[def.id] : '-'}
                       </span>
                     </button>
                   );
@@ -1428,27 +1412,15 @@ export function MarketTerminal() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('chat')}
-              title="Conversational Flipbot Chat"
+              onClick={() => setActiveTab('intel')}
+              title="Flipbot Intel — plan, triage & chat"
               className={`shrink-0 rounded-[var(--radius-btn)] px-2.5 py-1 font-bold whitespace-nowrap ${
-                isChatNav
+                isIntelNav
                   ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
                   : 'text-[var(--muted)]'
               }`}
-            >
+>
               Flipbot
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('evidence')}
-              title="Deterministic Evidence-Based OSRS Flipper"
-              className={`shrink-0 rounded-[var(--radius-btn)] px-2.5 py-1 font-bold whitespace-nowrap ${
-                isEvidenceNav
-                  ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
-                  : 'text-[var(--muted)]'
-              }`}
-            >
-              Evidence
             </button>
             <button
               type="button"
@@ -1576,7 +1548,7 @@ export function MarketTerminal() {
                   type="button"
                   onClick={() => setShowPulse((v) => !v)}
                   aria-pressed={showPulse}
-                  title="Toggle Market Pulse strip — shows Top Picks, Top Gainers, and Top Losers (24h)"
+                  title="Toggle Market Pulse strip - shows Top Picks, Top Gainers, and Top Losers (24h)"
                   className={`inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border px-2.5 py-1.5 font-bold transition ${
                     showPulse
                       ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--text)]'
@@ -1619,10 +1591,10 @@ export function MarketTerminal() {
                 )}
               </div>
             </>
-          ) : activeTab === 'chat' ? (
+          ) : activeTab === 'intel' ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
-                Flipbot Chat — Live OSRS GE Assistant
+                Flipbot Intel — Plan, Triage &amp; Advisor
               </div>
               <div className="flex items-center gap-2">
                 {isSignedOutPublic && (
@@ -1634,20 +1606,12 @@ export function MarketTerminal() {
                     <span>Sign In</span>
                   </a>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('settings')}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                >
-                  <Settings className="h-3.5 w-3.5" />
-                  <span>Gem Persona</span>
-                </button>
               </div>
             </div>
           ) : activeTab === 'settings' ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
-                Settings — Theme, Bridge, Sync &amp; Gem Persona
+                Settings - Theme, Bridge, Sync &amp; Gem Persona
               </div>
               <div className="flex items-center gap-2">
                 {isSignedOutPublic && (
@@ -1671,7 +1635,7 @@ export function MarketTerminal() {
           ) : activeTab === 'arbitrage' ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
-                Arbitrage — Sets, Decanting &amp; Recipes
+                Arbitrage - Sets, Decanting &amp; Recipes
               </div>
               <div className="flex items-center gap-2">
                 {isSignedOutPublic && (
@@ -1697,7 +1661,7 @@ export function MarketTerminal() {
           ) : activeTab === 'alerts' ? (
             <div className="flex w-full items-center justify-between text-xs">
               <div className="font-bold tracking-wider text-[var(--text)]">
-                Alerts — Price Triggers, Discord Webhook &amp; Ignored Gear
+                Alerts - Price Triggers, Discord Webhook &amp; Ignored Gear
               </div>
               <div className="flex items-center gap-2">
                 {isSignedOutPublic && (
@@ -1714,31 +1678,6 @@ export function MarketTerminal() {
                   onClick={() => loadSnapshot(true)}
                   disabled={refreshing}
                   className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-surface)]"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                  <span>Refresh Market</span>
-                </button>
-              </div>
-            </div>
-          ) : activeTab === 'evidence' ? (
-            <div className="flex w-full items-center justify-between text-xs">
-              <div className="font-bold tracking-wider text-[var(--text)]">
-                Evidence Bot — Deterministic Planner
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('chat')}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] px-2.5 py-1.5 font-bold text-[var(--accent-fg)] hover:opacity-90"
-                >
-                  <MessageSquare className="h-3.5 w-3.5" />
-                  <span>Chat with Flipbot</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => loadSnapshot(true)}
-                  disabled={refreshing}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 font-bold text-[var(--accent)] hover:border-[var(--accent)]"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                   <span>Refresh Market</span>
@@ -1788,15 +1727,15 @@ export function MarketTerminal() {
               authenticated={!isSignedOutPublic}
               authRequired={authStatus.authRequired}
             />
-          ) : activeTab === 'chat' ? (
-            <FlipbotChatPanel
+          ) : activeTab === 'intel' ? (
+            <IntelWorkspace
+              marketItems={snapshot?.items ?? []}
               cashStackCap={cashStackCap}
               membersFilter={filters.members}
               accountName={accountFilter}
               authenticated={!isSignedOutPublic}
               onSelectItemId={(id) => {
-                setActiveTab('market');
-                selectDeskItem(id, true);
+                setDrawerItemId(id);
               }}
               onOpenSettings={() => setActiveTab('settings')}
             />
@@ -1853,56 +1792,6 @@ export function MarketTerminal() {
                 onAccountFilterChange={setAccountFilter}
               />
             )
-          ) : activeTab === 'evidence' ? (
-            <div className="space-y-3">
-              {/* Prominent shortcut to conversational Flipbot Chat */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--accent)] bg-[var(--accent-bg)] px-4 py-3">
-                <div className="flex items-center gap-2.5">
-                  <Bot className="h-5 w-5 shrink-0 text-[var(--accent)]" />
-                  <div>
-                    <div className="text-xs font-bold text-[var(--text)]">
-                      Want to type &amp; talk directly to Flipbot?
-                    </div>
-                    <div className="text-[11px] text-[var(--muted)]">
-                      Ask about live GE spreads, dumps, starter flips, or your flip history in
-                      conversational chat.
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('chat')}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-3.5 py-1.5 font-mono text-xs font-bold text-[var(--accent-text)] transition hover:opacity-90"
-                >
-                  <MessageSquare className="h-3.5 w-3.5" />
-                  <span>Chat with Flipbot</span>
-                </button>
-              </div>
-
-              {isSignedOutPublic ? (
-                <section className="glass-card mx-auto max-w-2xl rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6 text-center">
-                  <Lock className="mx-auto h-6 w-6 text-[var(--accent)]" />
-                  <h2 className="mt-2 text-sm font-bold text-[var(--text)]">
-                    Evidence Bot Requires Sign-In
-                  </h2>
-                  <p className="mt-1 text-xs text-[var(--muted)]">
-                    Sign in with your passcode to run the deterministic local Evidence Bot planner.
-                  </p>
-                  <a
-                    href="/login?next=/"
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 text-xs font-bold text-[var(--accent-text)] hover:opacity-90"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span>Sign In</span>
-                  </a>
-                </section>
-              ) : (
-                <EvidencePlannerPanel
-                  marketItems={snapshot?.items ?? []}
-                  onSelectItemId={(id) => setDrawerItemId(id)}
-                />
-              )}
-            </div>
           ) : (
             <>
               {error && (
@@ -1981,7 +1870,7 @@ export function MarketTerminal() {
                           : 'text-[var(--red)]'
                       }`}
                     >
-                      {activeSummary ? formatSignedGp(activeSummary.realizedProfit) : '—'}
+                      {activeSummary ? formatSignedGp(activeSummary.realizedProfit) : '-'}
                     </div>
                   </div>
 
@@ -1995,7 +1884,7 @@ export function MarketTerminal() {
                             : 'text-[var(--red)]'
                         }`}
                       >
-                        {activeSummary ? formatPercent(activeSummary.profitMarginPct) : '—'}
+                        {activeSummary ? formatPercent(activeSummary.profitMarginPct) : '-'}
                       </span>
                       {activeSummary && activeSummary.matchedFlipsCount > 0 && (
                         <span className="text-[10px] text-[var(--muted)]">
@@ -2008,7 +1897,7 @@ export function MarketTerminal() {
                   <div className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5">
                     <div className="text-[10px] text-[var(--muted)]">TAX PAID</div>
                     <div className="mt-0.5 text-sm font-bold text-[var(--accent)] tabular-nums">
-                      {activeSummary ? formatGp(activeSummary.totalTaxPaid) : '—'}
+                      {activeSummary ? formatGp(activeSummary.totalTaxPaid) : '-'}
                     </div>
                   </div>
 
@@ -2017,7 +1906,7 @@ export function MarketTerminal() {
                     <div className="mt-0.5 text-sm font-bold text-[var(--text)] tabular-nums">
                       {activeSummary
                         ? activeSummary.matchedFlipsCount.toLocaleString('en-US')
-                        : '—'}
+                        : '-'}
                     </div>
                   </div>
 
@@ -2037,7 +1926,7 @@ export function MarketTerminal() {
                         scopedNeedsReviewCount > 0 ? 'text-[var(--red)]' : 'text-[var(--green)]'
                       }`}
                     >
-                      {activeSummary ? scopedNeedsReviewCount : '—'}
+                      {activeSummary ? scopedNeedsReviewCount : '-'}
                     </div>
                   </button>
                 </div>
@@ -2344,7 +2233,7 @@ export function MarketTerminal() {
                               : 'bg-[var(--subtle)] text-[var(--dim)]'
                           }`}
                         >
-                          {count !== null ? count.toLocaleString('en-US') : '—'}
+                          {count !== null ? count.toLocaleString('en-US') : '-'}
                         </span>
                       </button>
                     );
@@ -2559,7 +2448,7 @@ export function MarketTerminal() {
                       className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--accent)] bg-[var(--accent-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-fg)] transition hover:opacity-85"
                     >
                       <span>Index: {activeIndex.name}</span>
-                      <span>×</span>
+                      <span>⌘</span>
                     </button>
                   )}
                   {ignoredIds.length > 0 && preset !== 'watchlist' && (
@@ -2713,7 +2602,7 @@ export function MarketTerminal() {
                                         </div>
                                         <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted)]">
                                           <span>
-                                            Lim {item.buyLimit ? formatCompactNumber(item.buyLimit) : '—'} ·{' '}
+                                            Lim {item.buyLimit ? formatCompactNumber(item.buyLimit) : '-'} ·{' '}
                                             {item.members ? 'P2P' : 'F2P'}
                                           </span>
                                           {signals.badges.slice(0, 1).map((badge) => (
@@ -2969,7 +2858,7 @@ export function MarketTerminal() {
                                       </div>
                                       <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-[var(--muted)]">
                                         <span>
-                                          Lim {item.buyLimit ? formatCompactNumber(item.buyLimit) : '—'}{' '}
+                                          Lim {item.buyLimit ? formatCompactNumber(item.buyLimit) : '-'}{' '}
                                           · {item.members ? 'P2P' : 'F2P'}
                                         </span>
                                         {signals.badges.map((badge) => (
@@ -3124,7 +3013,7 @@ export function MarketTerminal() {
                                   </div>
                                   <div className="text-[10px] text-[var(--muted)]">
                                     Vol {formatCompactNumber(item.volume1h)} · Lim{' '}
-                                    {item.buyLimit ? formatCompactNumber(item.buyLimit) : '—'}
+                                    {item.buyLimit ? formatCompactNumber(item.buyLimit) : '-'}
                                   </div>
                                 </div>
                               </div>
