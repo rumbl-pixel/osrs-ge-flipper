@@ -11,6 +11,7 @@ import {
   type FlipbotPersonalSummary,
   type PublicBriefItemRow,
 } from '@/lib/ai-chat';
+import { callKiloStrategist } from '@/lib/ai/kiloRouter';
 import {
   checkApiRateLimit,
   enforceSensitiveRouteAuth,
@@ -184,12 +185,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  const kiloKey = process.env.KILO_API_KEY?.trim() || '';
+  const geminiKey = process.env.GEMINI_API_KEY?.trim() || '';
+  if (!kiloKey && !geminiKey) {
     return NextResponse.json(
       {
-        error: 'GEMINI_API_KEY_MISSING',
-        message: 'GEMINI_API_KEY is not configured on the server.',
+        error: 'AI_PROVIDER_NOT_CONFIGURED',
+        message: 'Set KILO_API_KEY (preferred) or GEMINI_API_KEY on the server.',
       },
       { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
     );
@@ -330,17 +332,44 @@ export async function POST(req: NextRequest) {
       members,
     });
 
-    const geminiRes = await callGeminiFast({
-      apiKey,
-      model: getDefaultGeminiModel(),
-      systemInstruction,
-      input: promptInput,
-      maxOutputTokens: 1600,
-      timeoutMs: GEMINI_CHAT_TIMEOUT_MS,
-    });
+    let reply: string | null = null;
+    let replyModel = '';
+
+    if (kiloKey) {
+      try {
+        const kiloRes = await callKiloStrategist({
+          mode: 'flipbot_chat',
+          apiKey: kiloKey,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: promptInput },
+          ],
+          timeoutMs: GEMINI_CHAT_TIMEOUT_MS,
+        });
+        reply = kiloRes.text;
+        replyModel = kiloRes.model;
+      } catch (kiloErr) {
+        const kiloMsg = kiloErr instanceof Error ? kiloErr.message : 'Kilo gateway failed';
+        console.warn('Flipbot Kilo gateway failed, trying Gemini fallback:', kiloMsg);
+        if (!geminiKey) throw kiloErr;
+      }
+    }
+
+    if (reply === null) {
+      const geminiRes = await callGeminiFast({
+        apiKey: geminiKey,
+        model: getDefaultGeminiModel(),
+        systemInstruction,
+        input: promptInput,
+        maxOutputTokens: 1600,
+        timeoutMs: GEMINI_CHAT_TIMEOUT_MS,
+      });
+      reply = geminiRes.text;
+      replyModel = geminiRes.modelUsed;
+    }
 
     const referencedItems = selectReferencedItems(
-      geminiRes.text,
+      reply,
       mentionedItems,
       topPicks,
       extraMarketItems,
@@ -349,8 +378,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
-        reply: geminiRes.text,
-        model: geminiRes.modelUsed,
+        reply,
+        model: replyModel,
         referencedItems,
         marketRegime: marketToday.regime,
       },
@@ -364,8 +393,8 @@ export async function POST(req: NextRequest) {
       {
         error: timedOut ? 'AI_CHAT_TIMEOUT' : 'AI_CHAT_FAILED',
         message: timedOut
-          ? 'Flipbot timed out waiting for Gemini. Please retry.'
-          : 'Could not generate a Flipbot reply. Check GEMINI_API_KEY/quota and try again.',
+          ? 'Flipbot timed out waiting for the AI provider. Please retry.'
+          : 'Could not generate a Flipbot reply. Check KILO_API_KEY/GEMINI_API_KEY and try again.',
       },
       { status: timedOut ? 504 : 502, headers: { 'Cache-Control': 'private, no-store' } }
     );

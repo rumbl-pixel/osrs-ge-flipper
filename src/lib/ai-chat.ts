@@ -20,7 +20,7 @@ import {
 } from './wiki-lists.ts';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
-export const FALLBACK_GENERATE_CONTENT_MODEL = 'gemini-2.5-flash';
+export const FALLBACK_GENERATE_CONTENT_MODEL = 'gemini-3.5-flash-lite';
 
 export const OSRS_TAX_GROUND_TRUTH =
   'OSRS GE Tax: 2% on sells (floored per item), capped at 5,000,000 GP/item, exempt under 50 GP/item, and 0 tax on all 47 official tax-exempt item IDs (e.g., Old school bond). All net margins and ROIs shown are strictly post-tax (Net Margin = Sell - Tax - Buy).';
@@ -475,7 +475,7 @@ export async function callGeminiFast(opts: CallGeminiFastOptions): Promise<CallG
       throw primaryErr;
     }
 
-    // 2. Fallback path: models.generateContent with configured model, then gemini-2.5-flash
+    // 2. Fallback path: models.generateContent with configured model, then the lite fallback
     const fallbackModels =
       model === FALLBACK_GENERATE_CONTENT_MODEL
         ? [FALLBACK_GENERATE_CONTENT_MODEL]
@@ -517,7 +517,7 @@ export async function callGeminiFast(opts: CallGeminiFastOptions): Promise<CallG
         const fbMsg = fbErr instanceof Error ? fbErr.message : String(fbErr);
         console.warn(`Gemini models.generateContent (${candidateModel}) failed:`, fbMsg);
         if (!shouldTryFallbackModel(fbErr) && candidateModel === model) {
-          // If it's a timeout or transient error on the primary model, still allow trying 2.5-flash if time permits
+          // If it's a timeout or transient error on the primary model, still allow trying the lite fallback if time permits
           if (!fbMsg.includes('timed out')) {
             continue;
           }
