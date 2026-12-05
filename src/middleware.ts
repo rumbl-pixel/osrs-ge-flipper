@@ -8,6 +8,7 @@ import {
   shouldFailClosedProduction,
   verifyBearerTokenEdge,
   verifySameOriginCsrf,
+  verifySecretTimingSafe,
   verifySessionToken,
 } from '@/lib/auth';
 
@@ -45,16 +46,30 @@ export async function middleware(req: NextRequest) {
   const isApi = pathname.startsWith('/api/');
   const isBearerAllowedRoute =
     pathname === '/api/import/flipping-utilities' ||
-    (pathname === '/api/settings/sync' && req.method.toUpperCase() === 'GET');
+    (pathname === '/api/settings/sync' && req.method.toUpperCase() === 'GET') ||
+    pathname === '/api/share';
 
   // Allow RuneLite / local watcher bearer-authenticated imports & sync config reads
   if (isBearerAllowedRoute) {
     const ingestToken = process.env.TRADES_INGEST_TOKEN?.trim();
+    const shareToken = process.env.SHARE_READ_TOKEN?.trim();
+    const token =
+      pathname === '/api/share' ? shareToken : ingestToken;
     if (
-      ingestToken &&
-      (await verifyBearerTokenEdge(req.headers.get('authorization'), ingestToken))
+      token &&
+      (await verifyBearerTokenEdge(req.headers.get('authorization'), token))
     ) {
       return NextResponse.next();
+    }
+    // Also accept ?token= query param for /api/share
+    if (pathname === '/api/share') {
+      const queryToken = req.nextUrl.searchParams.get('token');
+      if (
+        shareToken &&
+        (await verifySecretTimingSafe(queryToken, shareToken))
+      ) {
+        return NextResponse.next();
+      }
     }
   }
 
