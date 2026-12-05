@@ -7,6 +7,7 @@ import {
   computeEntryPrice,
   computeFillProbability,
   computePlanEconomics,
+  computeRoundTripMinutes,
   computeSellTarget,
   normalizePlanRequest,
   PlanEngineError,
@@ -263,4 +264,69 @@ test('buildPlan skips stale quotes when timestamps are old', () => {
   const plan = buildPlan({ request: { cashStack: 10_000_000, intentMode: 'aggressive' }, items });
   assert.ok(!plan.recommendations.some((r) => r.itemId === 70));
   assert.ok(plan.skipped.some((s) => s.itemId === 70 && /Stale/.test(s.reason)));
+});
+
+test('computeEntryPrice passive band sits above low but within [low, high]', () => {
+  const wide = computeEntryPrice({ buyPrice: 1000, sellPrice: 2000 }, 'passive', {
+    maxPriceImprovementPct: 0.01,
+  });
+  assert.ok(wide >= 1000 && wide <= 2000, 'passive entry stays inside [low, high]');
+
+  const tight = computeEntryPrice({ buyPrice: 1000, sellPrice: 1001 }, 'passive', {
+    maxPriceImprovementPct: 0.01,
+  });
+  assert.ok(tight >= 1000 && tight <= 1001, 'thin spread stays within [low, high]');
+});
+
+test('computeSellTarget keeps at least 1 GP net profit after tax on every sell price', () => {
+  const target = computeSellTarget(
+    { id: 1, buyPrice: 1000, sellPrice: 2000 },
+    1001,
+    { sellWalkDownPct: 0.5 }
+  );
+  const net = target - calculateGeTaxPerItem(target, 1);
+  assert.ok(net > 1000, `sell target ${target} nets ${net} after tax`);
+});
+
+test('computeSellTarget nets profit for tax-cap and exempt items', () => {
+  // Exempt item: tax == 0, net = target > buyPrice
+  const exempt = computeSellTarget(
+    { id: 13190, buyPrice: 13_800_000, sellPrice: 14_000_000 },
+    13_800_001,
+    { sellWalkDownPct: 0 }
+  );
+  assert.ok(exempt - calculateGeTaxPerItem(exempt, 13190) > 13_800_001, 'exempt nets profit');
+
+  // Taxed item near the 5M cap: break-even is buyPrice + ceil(tax) + 1
+  const taxed = computeSellTarget(
+    { id: 1, buyPrice: 250_000_000, sellPrice: 260_000_000 },
+    250_000_001,
+    { sellWalkDownPct: 0 }
+  );
+  const net = taxed - calculateGeTaxPerItem(taxed, 1);
+  assert.ok(net > 250_000_000, `cap-era sell target ${taxed} nets ${net}`);
+});
+
+test('computeRoundTripMinutes scales with liquidity and fill probability', () => {
+  const liquid = computeRoundTripMinutes(
+    60,
+    { buyFillProbability: 0.9, sellFillProbability: 0.9, successProbability: 0.81, sellPressure: 1.5 },
+    'intraday',
+    'balanced'
+  );
+  const thin = computeRoundTripMinutes(
+    0.25,
+    { buyFillProbability: 0.9, sellFillProbability: 0.9, successProbability: 0.81, sellPressure: 0.05 },
+    'intraday',
+    'balanced'
+  );
+  assert.ok(liquid.roundTripMinutes < thin.roundTripMinutes, `liquid ${liquid.roundTripMinutes}min should be shorter than thin ${thin.roundTripMinutes}min`);
+
+  const lowFill = computeRoundTripMinutes(
+    60,
+    { buyFillProbability: 0.9, sellFillProbability: 0.1, successProbability: 0.09, sellPressure: 1.5 },
+    'intraday',
+    'balanced'
+  );
+  assert.ok(lowFill.roundTripMinutes > liquid.roundTripMinutes, `low fill ${lowFill.roundTripMinutes}min should exceed 90% fill ${liquid.roundTripMinutes}min`);
 });

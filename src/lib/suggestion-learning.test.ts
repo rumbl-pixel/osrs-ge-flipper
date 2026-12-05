@@ -466,3 +466,42 @@ test('loadPersonalFlipHistoryFromSupabase and loadPriceSnapshotsFromSupabase pag
     [1000, 1999],
   ]);
 });
+
+test('scoreEnrichedCandidate caps recommendedQty by liquidity (15% of 4h volume)', () => {
+  const highLimitLowVol = makeMarketItem({
+    id: 9999,
+    name: 'Rare limited item',
+    buyLimit: 10_000,
+    buyPrice: 100,
+    sellPrice: 110,
+    volume1h: 100,
+    volume24h: 2_400,
+  });
+  const scored = scoreEnrichedCandidate({
+    item: highLimitLowVol,
+    cashStack: 50_000_000,
+    timeseries: null,
+    personalHistory: null,
+    snapshotMetrics: null,
+  });
+  const liqCap = Math.max(1, Math.floor(100 * 4 * 0.15));
+  assert.equal(scored.recommendedQty, Math.min(10_000, liqCap), 'liquidity caps below buy limit');
+
+  const lowLimitHighVol = makeMarketItem({
+    id: 9998,
+    name: 'Common item',
+    buyLimit: 100,
+    buyPrice: 100,
+    sellPrice: 110,
+    volume1h: 100_000,
+    volume24h: 2_400_000,
+  });
+  const scored2 = scoreEnrichedCandidate({
+    item: lowLimitHighVol,
+    cashStack: 50_000_000,
+    timeseries: null,
+    personalHistory: null,
+    snapshotMetrics: null,
+  });
+  assert.equal(scored2.recommendedQty, 100, 'buy limit binds when liquidity is plentiful');
+});

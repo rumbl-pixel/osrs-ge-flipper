@@ -928,7 +928,8 @@ export function scoreEnrichedCandidate(
     slotCapitalCap !== null && slotCapitalCap > 0
       ? Math.floor(slotCapitalCap / predictedBuy)
       : baseLimit;
-  const recommendedQty = Math.max(1, Math.min(baseLimit, cashCapQty));
+  const liqCapQty = item.volume1h > 0 ? Math.max(1, Math.floor(item.volume1h * 4 * 0.15)) : baseLimit;
+  const recommendedQty = Math.max(1, Math.min(baseLimit, cashCapQty, liqCapQty));
   const capitalRequired = Number(BigInt(Math.round(predictedBuy)) * BigInt(recommendedQty));
   const estProfit = Number(BigInt(Math.round(finalPredEcon.netMargin)) * BigInt(recommendedQty));
 

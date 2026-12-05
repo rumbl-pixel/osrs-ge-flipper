@@ -32,7 +32,6 @@ import type { MarketItem } from './types.ts';
 
 export const MAX_GE_SLOTS = 8;
 export const MAX_CASH_STACK = 50_000_000_000;
-export const DEFAULT_ABSORPTION_PER_HOUR = 6;
 /** Retain at least this much of an item's own hourly two-sided flow. */
 export const LIQUIDITY_MIN_SHARE = 0.15;
 export const SPREAD_STALL_MINUTES = 90;
@@ -356,7 +355,7 @@ export function computeEntryPrice(
   }
 
   const improvementBps = 1;
-  const band = Math.round((low + improvementBps * (high - low)) / 10_000);
+  const band = low + Math.round((improvementBps * (high - low)) / 10_000);
   return clamp(band, low, high);
 }
 
@@ -373,7 +372,21 @@ export function computeSellTarget(
   const high = Math.max(1, Math.round(item.sellPrice));
   const bleed = Math.max(1, Math.round(high * params.sellWalkDownPct));
   const candidate = Math.max(1, high - bleed);
-  const minProfitable = buyPrice + calculateGeTaxPerItem(buyPrice, item.id) + 1;
+
+  // Minimum sell price that clears buy price + tax. Tax depends on sell price
+  // (2% floor, 5M cap, 47 exempt IDs), so solve p - tax(p) > buyPrice exactly
+  // via binary search. Net proceeds p - tax(p) are strictly increasing in p.
+  let lo = Math.max(1, buyPrice + 1);
+  let hi = Math.max(lo, buyPrice + 5_000_001);
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (mid - calculateGeTaxPerItem(mid, item.id) > buyPrice) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  const minProfitable = lo;
   return clamp(Math.max(candidate, minProfitable), 1, high);
 }
 
@@ -448,7 +461,7 @@ export function computeAbsorptionPerHour(
   const liquidityRate = Math.max(item.volume1h, item.volume24h / 24, 0.25);
   const share = strategy === 'patient' ? 0.2 : strategy === 'active' ? 0.42 : 0.3;
   const minShare = share * LIQUIDITY_MIN_SHARE;
-  const perHour = Math.min(Math.max(liquidityRate * share, liquidityRate * minShare), DEFAULT_ABSORPTION_PER_HOUR);
+  const perHour = Math.max(liquidityRate * share, liquidityRate * minShare);
   return Math.max(0.25, perHour);
 }
 
@@ -485,9 +498,9 @@ export function computeRoundTripMinutes(
   offerDeadlineMinutes: number;
 } {
   const bleedPerHour = Math.max(1, absorbedPerHour);
-  const buyMinutes = Math.min(horizon === 'overnight' ? 360 : 150, Math.max(5, 60 / bleedPerHour));
-  const hoursPerUnit = 3600 / absorbedPerHour;
-  const sellMinutes = Math.max(2, Math.min(600, fill.sellFillProbability * hoursPerUnit));
+  const unitMinutes = 60 / bleedPerHour;
+  const buyMinutes = Math.min(horizon === 'overnight' ? 360 : 150, Math.max(5, Math.round(unitMinutes)));
+  const sellMinutes = Math.max(2, Math.min(600, Math.round(unitMinutes / fill.sellFillProbability)));
   const roundTrip = Math.min(HORIZON_MINUTES[horizon], buyMinutes + sellMinutes);
   const offerDeadline = Math.min(
     HORIZON_MINUTES[horizon] * STRATEGY_PATIENCE[strategy],
