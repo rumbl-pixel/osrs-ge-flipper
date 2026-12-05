@@ -123,6 +123,7 @@ export function MyFlipsView({
 
   const quickLogSectionRef = useRef<HTMLDivElement | null>(null);
   const importSectionRef = useRef<HTMLDivElement | null>(null);
+  const exchangeLoggerSectionRef = useRef<HTMLDivElement | null>(null);
 
   const activeAccount = accountFilter ?? internalAccountFilter;
 
@@ -241,10 +242,15 @@ export function MyFlipsView({
     );
   }, [timeframeMatches, historySearch]);
 
-  const jumpToImportSection = (target: 'quicklog' | 'fu') => {
+  const jumpToImportSection = (target: 'quicklog' | 'fu' | 'exchange') => {
     setActiveTab('import');
     setTimeout(() => {
-      const node = target === 'quicklog' ? quickLogSectionRef.current : importSectionRef.current;
+      const node =
+        target === 'quicklog'
+          ? quickLogSectionRef.current
+          : target === 'fu'
+            ? importSectionRef.current
+            : exchangeLoggerSectionRef.current;
       node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
   };
@@ -430,6 +436,15 @@ export function MyFlipsView({
           >
             <Upload className="h-3.5 w-3.5" />
             <span>Import FU</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => jumpToImportSection('exchange')}
+            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text)] transition hover:border-[var(--gold)] hover:text-[var(--gold)]"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Upload Exchange Logger</span>
           </button>
 
           <button
@@ -1126,10 +1141,12 @@ export function MyFlipsView({
             <FlippingUtilitiesImporter onImportSuccess={() => loadLedger(false)} />
           </div>
 
-          <ExchangeLoggerImporter
-            marketItems={marketItems}
-            onImportSuccess={() => loadLedger(false)}
-          />
+          <div ref={exchangeLoggerSectionRef}>
+            <ExchangeLoggerImporter
+              marketItems={marketItems}
+              onImportSuccess={() => loadLedger(false)}
+            />
+          </div>
         </div>
       )}
     </div>
