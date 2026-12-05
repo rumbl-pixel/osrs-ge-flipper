@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { OsrsItemIcon } from '@/components/OsrsItemIcon';
+import { PocketGeCopyBar } from '@/components/PocketGeCopyBar';
 import {
   formatCompactNumber,
   formatGp,
@@ -639,6 +640,15 @@ export function NextSuggestionCard({
                 <span>{copiedKey === 'sell' ? 'COPIED' : 'COPY SELL'}</span>
               </button>
             </div>
+
+            {/* Full GE offer copy bar (PocketGE style — one click copies item + buy + qty + sell) */}
+            <PocketGeCopyBar
+              itemName={current.item.name}
+              buyPrice={current.buyPrice}
+              quantity={current.recommendedQty}
+              sellPrice={current.sellPrice}
+              buyLimit={current.item.buyLimit ?? null}
+            />
           </div>
 
           {/* Enriched Signal Chips & Reasons */}
