@@ -259,7 +259,7 @@ export function ExchangeLoggerImporter({
 
       <p className="mt-3 text-xs text-[var(--muted)]">
         On Windows:{' '}
-        <code className="rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[var(--text)]">
+        <code className="mt-1 block break-all rounded-[var(--radius-btn)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[var(--text)]">
           %USERPROFILE%\.runelite\exchange-logger\
         </code>
         . For hands-off syncing (and to feed the iPad while you play), run{' '}

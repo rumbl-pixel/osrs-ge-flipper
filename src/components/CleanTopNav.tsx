@@ -77,8 +77,9 @@ export function CleanTopNav({
     };
   }, [moreOpen]);
 
-  const isMoreActive =
-    activeTab === 'intel' || activeTab === 'chat' || activeTab === 'alerts' || activeTab === 'settings';
+  const isChatActive =
+    activeTab === 'chat' || activeTab === 'intel' || activeTab === 'evidence';
+  const isMoreActive = isChatActive || activeTab === 'alerts' || activeTab === 'settings';
   const isLight = theme === 'clean-light' || theme === 'parchment' || theme === 'nordic';
 
   return (
@@ -101,7 +102,8 @@ export function CleanTopNav({
 
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
             {PRIMARY_LINKS.map((item) => {
-              const active = activeTab === item.id;
+              const active =
+                activeTab === item.id || (item.id === 'chat' && isChatActive);
               return (
                 <button
                   key={item.id}
@@ -165,7 +167,7 @@ export function CleanTopNav({
                       setMoreOpen(false);
                     }}
                     className={`flex w-full items-center justify-between rounded-[var(--radius-btn)] px-3 py-2 text-left text-sm transition ${
-                      activeTab === 'intel'
+                      isChatActive
                         ? 'bg-[var(--subtle)] font-semibold text-[var(--text)]'
                         : 'text-[var(--muted)] hover:bg-[var(--hover-surface)] hover:text-[var(--text)]'
                     }`}
@@ -316,7 +318,6 @@ export function CleanTopNav({
             { id: 'arbitrage', label: 'Conversion Desk' },
             { id: 'flips', label: 'Portfolio' },
             { id: 'chat', label: 'Flipbot' },
-            { id: 'evidence', label: 'Evidence' },
             { id: 'alerts', label: 'Alerts' },
             { id: 'settings', label: 'Settings' },
           ] as const
@@ -326,7 +327,7 @@ export function CleanTopNav({
             type="button"
             onClick={() => onSelectTab(tab.id)}
             className={`shrink-0 rounded-[var(--radius-btn)] px-2.5 py-1 font-medium whitespace-nowrap transition ${
-              activeTab === tab.id
+              activeTab === tab.id || (tab.id === 'chat' && isChatActive)
                 ? 'bg-[var(--subtle)] text-[var(--text)]'
                 : 'text-[var(--muted)] hover:text-[var(--text)]'
             }`}
