@@ -128,6 +128,16 @@ export function SettingsPanel({
   const [gemStatusMsg, setGemStatusMsg] = useState<string | null>(null);
   const [gemError, setGemError] = useState<string | null>(null);
 
+  // AI provider preference (persisted via /api/settings/sync, fallback automatic)
+  const [preferredProvider, setPreferredProvider] = useState<'gemini' | 'kilo'>('gemini');
+  const [providerSaving, setProviderSaving] = useState<boolean>(false);
+  const [providerStatusMsg, setProviderStatusMsg] = useState<string | null>(null);
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const [providerHealth, setProviderHealth] = useState<
+    Record<'gemini' | 'kilo', { configured: boolean; coolingDown: boolean }> | null
+  >(null);
+  const providerStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const isLocked = authRequired && !authenticated;
 
   useEffect(() => {
@@ -152,6 +162,7 @@ export function SettingsPanel({
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       if (fuStatusTimerRef.current) clearTimeout(fuStatusTimerRef.current);
       if (gemStatusTimerRef.current) clearTimeout(gemStatusTimerRef.current);
+      if (providerStatusTimerRef.current) clearTimeout(providerStatusTimerRef.current);
     };
   }, []);
 
@@ -178,11 +189,33 @@ export function SettingsPanel({
         if (typeof data.flipbotSystemPrompt === 'string') {
           setFlipbotSystemPrompt(data.flipbotSystemPrompt);
         }
+        if (data.aiProvider?.preferredProvider === 'kilo' || data.aiProvider?.preferredProvider === 'gemini') {
+          setPreferredProvider(data.aiProvider.preferredProvider);
+        }
       })
       .catch(() => {})
       .finally(() => {
         if (!controller.signal.aborted) setFuLoading(false);
       });
+    return () => controller.abort();
+  }, [isLocked]);
+
+  useEffect(() => {
+    if (isLocked) return;
+    const controller = new AbortController();
+    fetch('/api/ai/status', { cache: 'no-store', signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (controller.signal.aborted || !data?.providers) return;
+        const next = { gemini: { configured: false, coolingDown: false }, kilo: { configured: false, coolingDown: false } };
+        for (const p of data.providers as Array<{ id: 'gemini' | 'kilo'; configured?: boolean; coolingDown?: boolean }>) {
+          if (p.id === 'gemini' || p.id === 'kilo') {
+            next[p.id] = { configured: Boolean(p.configured), coolingDown: Boolean(p.coolingDown) };
+          }
+        }
+        setProviderHealth(next);
+      })
+      .catch(() => {});
     return () => controller.abort();
   }, [isLocked]);
 
@@ -280,6 +313,39 @@ export function SettingsPanel({
       setGemError(err instanceof Error ? err.message : 'Failed to save Flipbot persona');
     } finally {
       setGemSaving(false);
+    }
+  };
+
+  const persistProviderPreference = async (next: 'gemini' | 'kilo') => {
+    if (isLocked || next === preferredProvider) return;
+    const previous = preferredProvider;
+    setPreferredProvider(next);
+    setProviderSaving(true);
+    setProviderError(null);
+    setProviderStatusMsg(null);
+    try {
+      const res = await fetch('/api/settings/sync', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preferredProvider: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPreferredProvider(previous);
+        setProviderError(data?.message || data?.error || `HTTP ${res.status}`);
+        return;
+      }
+      if (data?.aiProvider?.preferredProvider === 'gemini' || data?.aiProvider?.preferredProvider === 'kilo') {
+        setPreferredProvider(data.aiProvider.preferredProvider);
+      }
+      setProviderStatusMsg('Provider saved');
+      if (providerStatusTimerRef.current) clearTimeout(providerStatusTimerRef.current);
+      providerStatusTimerRef.current = setTimeout(() => setProviderStatusMsg(null), 2200);
+    } catch (err) {
+      setPreferredProvider(previous);
+      setProviderError(err instanceof Error ? err.message : 'Failed to save provider');
+    } finally {
+      setProviderSaving(false);
     }
   };
 
@@ -1067,6 +1133,71 @@ export function SettingsPanel({
           Logger</span> to upload the files directly. Re-imports are safe; duplicates are
           skipped.
         </p>
+      </section>
+
+      {/* AI Provider Preference */}
+      <section className="glass-card rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-glass)] p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <Sparkles className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-[var(--text)]">AI Provider</h2>
+            <p className="text-xs text-[var(--muted)]">
+              Choose which provider answers first. If the preferred one errors, runs out of quota,
+              or has no key, the other takes over automatically for 60s. All prices, tax and
+              margins stay computed on the server.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          {[
+            { id: 'gemini' as const, label: 'Google Gemini', hint: 'Uses GEMINI_API_KEY' },
+            { id: 'kilo' as const, label: 'Kilo Gateway', hint: 'Uses KILO_API_KEY' },
+          ].map((option) => {
+            const health = providerHealth?.[option.id];
+            const selected = preferredProvider === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                disabled={isLocked || providerSaving}
+                onClick={() => void persistProviderPreference(option.id)}
+                className={`flex items-center justify-between gap-2 rounded-[var(--radius-btn)] border px-3.5 py-2.5 text-left transition disabled:opacity-60 ${
+                  selected
+                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                    : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--text)] hover:border-[var(--accent)]'
+                }`}
+              >
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold">{option.label}</span>
+                  <span className="block font-mono text-[10px] text-[var(--muted)]">{option.hint}</span>
+                  <span className="mt-0.5 block font-mono text-[10px]">
+                    {health
+                      ? health.configured
+                        ? health.coolingDown
+                          ? <span className="text-[var(--red)]">key set · cooling down</span>
+                          : <span className="text-[var(--green)]">key set · ready</span>
+                        : <span className="text-[var(--dim)]">no key on server</span>
+                      : <span className="text-[var(--dim)]">checking...</span>}
+                  </span>
+                </span>
+                {selected && <Check className="h-4 w-4 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-2 flex items-center gap-2 text-[11px]">
+          {providerStatusMsg && (
+            <span className="inline-flex items-center gap-1 font-mono font-semibold text-[var(--green)]">
+              <Check className="h-3.5 w-3.5" />
+              {providerStatusMsg}
+            </span>
+          )}
+          {providerSaving && <span className="font-mono text-[var(--muted)]">Saving...</span>}
+          {providerError && <span className="text-[var(--red)]">{providerError}</span>}
+          {isLocked && <span className="text-[var(--muted)]">Sign in to change the provider.</span>}
+        </div>
       </section>
 
       {/* Flipbot Custom Gem Persona & Public Gem Feed */}

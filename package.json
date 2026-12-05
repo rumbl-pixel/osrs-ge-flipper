@@ -10,7 +10,7 @@
     "watch": "node scripts/watch-flipping-utilities.mjs",
     "watch:exchange": "node --experimental-strip-types scripts/watch-runelite-exchange.mjs",
     "collect:snapshot": "node --experimental-strip-types scripts/collect-wiki-snapshot.mjs",
-    "test": "node --experimental-strip-types --test src/lib/ge-math.test.ts src/lib/ai-advisor.test.ts src/lib/auth.test.ts src/lib/discord-auth.test.ts src/lib/trade-ingest.test.ts src/lib/bookkeeping-engine.test.ts src/lib/flipping-utilities-parser.test.ts src/lib/match-resolution.test.ts src/lib/mobile-trade.test.ts src/lib/price-snapshot.test.ts src/lib/evidence-bridge.test.ts src/lib/suggestion-learning.test.ts src/lib/number-input.test.ts src/lib/item-signals.test.ts src/lib/arbitrage.test.ts src/lib/market-indexes.test.ts src/lib/market-readings.test.ts src/lib/portfolio-analytics.test.ts src/lib/price-alerts.test.ts src/lib/ledger-summary.test.ts src/lib/filter-engine.test.ts src/lib/wiki-lists.test.ts src/lib/site-audit.test.ts src/lib/runelite-bridge.test.ts src/lib/exchange-logger-parser.test.ts src/lib/exchange-logger-reducer.test.ts src/lib/exchange-logger-integration.test.ts src/lib/chart-history.test.ts src/lib/ai/kiloRouter.test.ts src/lib/margin-intent.test.ts src/lib/flipbot-memory.test.ts src/lib/plan-engine.test.ts src/lib/screener-overrides.test.ts src/lib/screener-overrides.integration.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/ge-math.test.ts src/lib/ai-advisor.test.ts src/lib/auth.test.ts src/lib/discord-auth.test.ts src/lib/trade-ingest.test.ts src/lib/bookkeeping-engine.test.ts src/lib/flipping-utilities-parser.test.ts src/lib/match-resolution.test.ts src/lib/mobile-trade.test.ts src/lib/price-snapshot.test.ts src/lib/evidence-bridge.test.ts src/lib/suggestion-learning.test.ts src/lib/number-input.test.ts src/lib/item-signals.test.ts src/lib/arbitrage.test.ts src/lib/market-indexes.test.ts src/lib/market-readings.test.ts src/lib/portfolio-analytics.test.ts src/lib/price-alerts.test.ts src/lib/ledger-summary.test.ts src/lib/filter-engine.test.ts src/lib/wiki-lists.test.ts src/lib/site-audit.test.ts src/lib/runelite-bridge.test.ts src/lib/exchange-logger-parser.test.ts src/lib/exchange-logger-reducer.test.ts src/lib/exchange-logger-integration.test.ts src/lib/chart-history.test.ts src/lib/ai/kiloRouter.test.ts src/lib/ai/aiProviders.test.ts src/lib/margin-intent.test.ts src/lib/flipbot-memory.test.ts src/lib/plan-engine.test.ts src/lib/screener-overrides.test.ts src/lib/screener-overrides.integration.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -30,3 +30,4 @@
     "typescript": "^5.8.0"
   }
 }
+

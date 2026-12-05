@@ -1,4 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  isAiProviderId,
+  loadAiProviderSettings,
+  saveAiProviderSettings,
+  type AiProviderId,
+} from '@/lib/ai/aiProviders';
 import { enforceSensitiveRouteAuth } from '@/lib/auth';
 import { getSupabaseAdmin } from '@/lib/supabase-fifo';
 import {
@@ -26,9 +32,15 @@ export async function GET(req: NextRequest) {
 
   const supabase = getSupabaseAdmin();
   const settings = await loadFuSyncSettings(supabase);
+  const aiProvider = await loadAiProviderSettings(supabase);
 
   return NextResponse.json(
-    { ok: true, configured: Boolean(supabase), settings },
+    {
+      ok: true,
+      configured: Boolean(supabase),
+      settings,
+      aiProvider: { preferredProvider: aiProvider.preferredProvider },
+    },
     { headers: { 'Cache-Control': 'private, no-store' } }
   );
 }
@@ -106,14 +118,33 @@ export async function PUT(req: NextRequest) {
     }
   }
 
+  let preferredProvider: AiProviderId | undefined;
+  if ('preferredProvider' in record) {
+    if (!isAiProviderId(record.preferredProvider)) {
+      return NextResponse.json(
+        { error: 'preferredProvider must be "gemini" or "kilo"' },
+        { status: 400 }
+      );
+    }
+    preferredProvider = record.preferredProvider;
+  }
+
   try {
     const saved = await saveFuSyncSettings(supabase, {
       autoSyncEnabled,
       allowedAccounts,
       flipbotSystemPrompt,
     });
+    if (preferredProvider) {
+      await saveAiProviderSettings(supabase, preferredProvider);
+    }
+    const aiProvider = await loadAiProviderSettings(supabase);
     return NextResponse.json(
-      { ok: true, settings: saved },
+      {
+        ok: true,
+        settings: saved,
+        aiProvider: { preferredProvider: aiProvider.preferredProvider },
+      },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (err) {

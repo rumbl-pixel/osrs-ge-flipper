@@ -138,6 +138,8 @@ export interface AiFlipSuggestion {
 export interface AiSuggestResponse {
   generatedAt: string;
   model: string;
+  /** Provider that produced this answer (`gemini` or `kilo`); optional for older responses. */
+  provider?: string;
   cached: boolean;
   marketPulse: string;
   suggestions: AiFlipSuggestion[];

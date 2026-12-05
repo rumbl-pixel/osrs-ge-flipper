@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { stripMarkdownJsonFences } from '@/lib/ai-chat';
+import type { StrategistMode } from '@/lib/ai/kiloRouter';
 import {
-  callKiloStrategist,
-  type KiloCompletionResult,
-  type StrategistMode,
-} from '@/lib/ai/kiloRouter';
+  hasAnyAiProvider,
+  loadAiProviderSettings,
+  runAiProvider,
+} from '@/lib/ai/aiProviders';
+import { getSupabaseAdmin } from '@/lib/supabase-fifo';
 import {
   buildStrategistUserPrompt,
   type CatalystAuditEntry,
@@ -32,6 +34,15 @@ const VALID_MODES: ReadonlySet<StrategistMode> = new Set<StrategistMode>([
 
 const IP_REQUEST_LIMIT = 12;
 const IP_REQUEST_WINDOW_MS = 15 * 60 * 1000;
+
+/** Output token budget per mode; mirrors STRATEGIST_MODEL_CONFIG in kiloRouter. */
+const STRATEGIST_MODE_TOKEN_BUDGET: Readonly<Record<StrategistMode, number>> = {
+  flip_scan: 800,
+  slot_triage: 800,
+  catalyst_audit: 1200,
+  flipbot_chat: 1600,
+  flipbot_light: 300,
+};
 
 interface StrategistRequest {
   mode: StrategistMode;
@@ -73,6 +84,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: 'RATE_LIMITED', message: 'Too many strategist requests. Please wait shortly.' },
       { status: 429, headers: { 'Retry-After': String(reqRate.retryAfterSeconds), 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
+  if (!hasAnyAiProvider()) {
+    return NextResponse.json(
+      {
+        error: 'AI_PROVIDER_NOT_CONFIGURED',
+        message: 'Set GEMINI_API_KEY and/or KILO_API_KEY on the server.',
+      },
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
     );
   }
 
@@ -132,7 +153,23 @@ export async function POST(req: NextRequest) {
   });
 
   try {
-    const result: KiloCompletionResult = await callKiloStrategist({ mode, messages });
+    const providerSettings = await loadAiProviderSettings(getSupabaseAdmin());
+    const systemMessage = messages.find((m) => m.role === 'system')?.content ?? '';
+    const userMessage = messages
+      .filter((m) => m.role !== 'system')
+      .map((m) => m.content)
+      .join('\n\n');
+    const result = await runAiProvider(
+      { systemInstruction: systemMessage, input: userMessage },
+      {
+        preferredProvider: providerSettings.preferredProvider,
+        kiloMode: mode,
+        kiloMessages: messages,
+        responseJsonSchema: { type: 'object' },
+        maxOutputTokens: STRATEGIST_MODE_TOKEN_BUDGET[mode],
+        timeoutMs: 45_000,
+      }
+    );
 
     const trimmed = stripMarkdownJsonFences(result.text);
     let modelPayload: Record<string, unknown>;
@@ -158,26 +195,24 @@ export async function POST(req: NextRequest) {
         generatedAt: new Date().toISOString(),
         mode,
         model: result.model,
+        provider: result.provider,
         usedFallback: result.usedFallback,
-        inputTokens: result.inputTokens,
-        outputTokens: result.outputTokens,
-        estimatedCostUsd: result.estimatedCostUsd,
         ...verdict,
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (err) {
-    const rawMsg = err instanceof Error ? err.message : 'Kilo strategist request failed';
+    const rawMsg = err instanceof Error ? err.message : 'strategist request failed';
     console.error('POST /api/strategist failed:', rawMsg);
-    const gateawayErr = rawMsg.includes('KILO_API_KEY');
+    const notConfigured = rawMsg.includes('No AI provider is configured');
     return NextResponse.json(
       {
-        error: gateawayErr ? 'KILO_API_KEY_MISSING' : 'STRATEGIST_FAILED',
-        message: gateawayErr
-          ? 'KILO_API_KEY is not configured on the server.'
+        error: notConfigured ? 'AI_PROVIDER_NOT_CONFIGURED' : 'STRATEGIST_FAILED',
+        message: notConfigured
+          ? 'Set GEMINI_API_KEY and/or KILO_API_KEY on the server.'
           : 'Could not generate a strategist verdict. Check API key/quota and try again.',
       },
-      { status: gateawayErr ? 503 : 502, headers: { 'Cache-Control': 'private, no-store' } }
+      { status: notConfigured ? 503 : 502, headers: { 'Cache-Control': 'private, no-store' } }
     );
   }
 }

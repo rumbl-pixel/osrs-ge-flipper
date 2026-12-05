@@ -18,7 +18,7 @@
 - **Public pages:** `/bot` (Gem brief) and `/login`; middleware (`src/lib/auth.ts`) treats `/`, `/bot`, `GET /api/market/**`, `GET /api/public/**` as public read-only.
 - **Market data:** `GET /api/market` joins Wiki `/mapping`, `/latest`, `/1h`, `/24h`; `GET /api/market/[id]/timeseries` serves `5m/1h/6h/24h`.
 - **Import/ingest paths:** `POST /api/import/flipping-utilities`, `POST /api/bookkeeping/mobile-trade`, `POST /api/trades` (RuneLite Exchange Logger), `POST /api/settings/sync`. All recompute through `src/lib/supabase-fifo.ts`.
-- **AI paths:** `POST /api/ai/suggest` (Gemini flip advisor, rate-limited), `POST /api/ai/chat` (Flipbot; prefers `KILO_API_KEY`, falls back to Gemini), `POST /api/strategist`, `GET /api/ai/status`.
+- **AI paths:** `POST /api/ai/suggest` (flip advisor, rate-limited), `POST /api/ai/chat` (Flipbot), `POST /api/strategist`, `GET /api/ai/status`. All three calls go through `src/lib/ai/aiProviders.ts`, which honours the Settings > AI Provider preference (persisted as `app_settings` key `ai_provider_settings`, default `gemini`) and falls back to the other provider automatically (with a 60s circuit-breaker cooldown). `POST /api/ai/status` reports per-provider key/cool-down health; `PUT /api/settings/sync` accepts `preferredProvider`.
 - **Flipbot learning:** the Next Suggestion "LEARN" button calls `POST /api/suggestions/enriched` with `action: 'refresh'`, which also recomputes the user's learned profile from their Supabase trade history (`buildLearnedProfile` in `src/lib/flipbot-memory.ts`) and persists it under `app_settings` key `flipbot_learning`. `POST /api/ai/chat` loads it (`loadFlipbotLearnedProfile`) and injects a learned-favorites/avoid block into the system prompt so advice reflects the user's own results. All figures come from the deterministic history aggregate — never the model. Stored alongside explicit `flipbot_memory` facts.
 - **Evidence:** `POST /api/evidence/plan` shells out to a separate local Python repo via `EVIDENCE_FLIPPER_DIR` (`src/lib/evidence-bridge.ts`); no-ops when unset. When the local holder is present its "what to buy" picks are re-stamped by the TS engine (`mergeTsEnginePlan`) so tax, size, sell target and EV are always computed in TypeScript.
 
@@ -36,3 +36,4 @@ Migrations in `supabase/migrations/`, applied manually in the Supabase SQL edito
 ## Next Session Handoff
 1. Keep snapshots accumulating; then build the CPU-only scorer + 4h/24h win-rate grader over `price_snapshots` (no LLM numbers).
 2. Remaining roadmap items live in `FEATURES.md` (e.g. custom item baskets, sector indexes).
+

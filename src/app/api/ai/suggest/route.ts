@@ -9,7 +9,11 @@ import {
   type RawGeminiSuggestPayload,
 } from '@/lib/ai-advisor';
 import {
-  callGeminiFast,
+  hasAnyAiProvider,
+  loadAiProviderSettings,
+  runAiProvider,
+} from '@/lib/ai/aiProviders';
+import {
   getDefaultGeminiModel,
   stripMarkdownJsonFences,
 } from '@/lib/ai-chat';
@@ -19,6 +23,7 @@ import {
   getClientIp,
 } from '@/lib/auth';
 import { enrichMarketCandidates } from '@/lib/suggestion-learning';
+import { getSupabaseAdmin } from '@/lib/supabase-fifo';
 import type {
   AiSuggestRequest,
   FlipTimeframe,
@@ -128,12 +133,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  if (!hasAnyAiProvider()) {
     return NextResponse.json(
       {
-        error: 'GEMINI_API_KEY_MISSING',
-        message: 'GEMINI_API_KEY is not configured on the server.',
+        error: 'AI_PROVIDER_NOT_CONFIGURED',
+        message: 'Set GEMINI_API_KEY and/or KILO_API_KEY on the server.',
       },
       { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
     );
@@ -178,8 +182,9 @@ export async function POST(req: NextRequest) {
   }
 
   const configuredModel = getDefaultGeminiModel();
+  const providerSettings = await loadAiProviderSettings(getSupabaseAdmin());
   const cacheBucket = bucketCashStackForCache(cashStack);
-  const cacheKey = `${configuredModel}|${cacheBucket}|${timeframe}|${riskProfile}|${members}`;
+  const cacheKey = `${providerSettings.preferredProvider}|${configuredModel}|${cacheBucket}|${timeframe}|${riskProfile}|${members}`;
   const now = Date.now();
 
   if (!forceRefresh) {
@@ -289,18 +294,19 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    const geminiRes = await callGeminiFast({
-      apiKey,
-      model: configuredModel,
-      systemInstruction: AI_SYSTEM_INSTRUCTION,
-      input: promptInput,
-      responseJsonSchema: AI_SUGGESTION_JSON_SCHEMA,
-      maxOutputTokens: 2048,
-      timeoutMs: GEMINI_TIMEOUT_MS,
-    });
+    const aiRes = await runAiProvider(
+      { systemInstruction: AI_SYSTEM_INSTRUCTION, input: promptInput },
+      {
+        preferredProvider: providerSettings.preferredProvider,
+        kiloMode: 'flip_scan',
+        responseJsonSchema: AI_SUGGESTION_JSON_SCHEMA,
+        maxOutputTokens: 2048,
+        timeoutMs: GEMINI_TIMEOUT_MS,
+      }
+    );
 
     const parsed = JSON.parse(
-      stripMarkdownJsonFences(geminiRes.text)
+      stripMarkdownJsonFences(aiRes.text)
     ) as RawGeminiSuggestPayload;
     const verified = verifyAiSuggestions(
       Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
@@ -314,7 +320,8 @@ export async function POST(req: NextRequest) {
 
     const payload: AiSuggestResponseWithTelemetry = {
       generatedAt: new Date().toISOString(),
-      model: geminiRes.modelUsed,
+      model: aiRes.model,
+      provider: aiRes.provider,
       cached: false,
       marketPulse:
         typeof parsed.marketPulse === 'string' && parsed.marketPulse.trim()
@@ -334,15 +341,15 @@ export async function POST(req: NextRequest) {
       headers: { 'Cache-Control': 'private, no-store' },
     });
   } catch (err) {
-    const rawMsg = err instanceof Error ? err.message : 'Gemini request failed';
+    const rawMsg = err instanceof Error ? err.message : 'AI request failed';
     console.error('POST /api/ai/suggest failed:', rawMsg);
     const timedOut = rawMsg.includes('timed out') || rawMsg.includes('TimeoutError');
     return NextResponse.json(
       {
         error: timedOut ? 'AI_SUGGEST_TIMEOUT' : 'AI_SUGGEST_FAILED',
         message: timedOut
-          ? 'Gemini advisor timed out. Please try again.'
-          : 'Could not generate Gemini flip suggestions. Check API key/quota and try again.',
+          ? 'Flip advisor timed out. Please try again.'
+          : 'Could not generate flip suggestions. Check AI API keys/quota and try again.',
       },
       { status: timedOut ? 504 : 502, headers: { 'Cache-Control': 'private, no-store' } }
     );
