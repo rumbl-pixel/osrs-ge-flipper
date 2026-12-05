@@ -462,6 +462,56 @@
   --icon-frame-border: rgba(255, 255, 255, 0.22);
 }
 
+[data-theme="gfo"] {
+  color-scheme: dark;
+  --bg: #0B0A10;
+  --bg-glow: none;
+  --canvas: #0F0E16;
+  --surface: #13121C;
+  --surface-glass: rgba(19, 18, 28, 0.88);
+  --subtle: #1a1924;
+  --hover-row: #232230;
+  --hover-surface: #252432;
+  --border: #2a2938;
+  --border-subtle: #1e1d2a;
+
+  --text: #f0f0f4;
+  --muted: #a1a1aa;
+  --dim: #75757e;
+
+  --accent: #A78BFA;
+  --accent-bg: rgba(167, 139, 250, 0.16);
+  --accent-fg: #c7b8ff;
+  --accent-text: #0B0A10;
+  --gold: #f5b75b;
+  --gold-bg: rgba(245, 183, 91, 0.16);
+
+  --buy: #5EEAD4;
+  --buy-bg: rgba(94, 234, 212, 0.12);
+  --buy-border: rgba(94, 234, 212, 0.35);
+  --buy-fg: #5EEAD4;
+
+  --sell: #FB7DA3;
+  --sell-bg: rgba(251, 125, 163, 0.12);
+  --sell-border: rgba(251, 125, 163, 0.35);
+  --sell-fg: #FB7DA3;
+
+  --green: #5EEAD4;
+  --green-bg: rgba(94, 234, 212, 0.14);
+  --green-border: rgba(94, 234, 212, 0.36);
+
+  --red: #FB7DA3;
+  --red-bg: rgba(251, 125, 163, 0.14);
+  --red-border: rgba(251, 125, 163, 0.36);
+
+  --buy-line: #5EEAD4;
+  --sell-line: #FB7DA3;
+  --band-fill: rgba(167, 139, 250, 0.12);
+
+  --icon-frame-bg: #141414;
+  --icon-frame-border: rgba(255, 255, 255, 0.12);
+}
+
 /* Layout Feel Tokens */
 :root,
 [data-feel="clean"] {

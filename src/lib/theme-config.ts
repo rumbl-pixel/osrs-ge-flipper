@@ -9,7 +9,8 @@ export type ThemeId =
   | 'mint'
   | 'nordic'
   | 'forest'
-  | 'mono';
+  | 'mono'
+  | 'gfo';
 
 export type CleanThemeId = 'clean-dark' | 'clean-light';
 export type LayoutFeel = 'clean' | 'glass' | 'fluid' | 'crisp';
@@ -119,6 +120,14 @@ export const THEMES: readonly ThemeDefinition[] = [
     isDark: true,
     modeGroup: 'bloomberg',
     swatches: ['#09090B', '#121215', '#FAFAFA', '#A1A1AA'],
+  },
+  {
+    id: 'gfo',
+    name: 'Grand Flip Out',
+    tagline: 'Near-black canvas, lilac accent, mint up & rose down',
+    isDark: true,
+    modeGroup: 'bloomberg',
+    swatches: ['#0B0A10', '#13121C', '#A78BFA', '#5EEAD4'],
   },
 ] as const;
 
